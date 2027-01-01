@@ -1,0 +1,7 @@
+.build/
+.swiftpm/
+KinoDrop.app/
+*.dmg
+.DS_Store
+xcuserdata/
+*.xcuserstate

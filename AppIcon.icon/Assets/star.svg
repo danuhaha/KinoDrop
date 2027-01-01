@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="1024" height="1024" viewBox="0 0 1024 1024" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="starGrad" x1="300" y1="330" x2="560" y2="690" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.96"/>
+      <stop offset="100%" stop-color="#D5DAE3" stop-opacity="0.90"/>
+    </linearGradient>
+  </defs>
+  <path d="M 421.59 361.15 Q 434.00 336.00 446.41 361.15 L 475.17 419.43 Q 485.73 440.81 509.32 444.24 L 573.63 453.58 Q 601.39 457.61 581.30 477.19 L 534.77 522.55 Q 517.69 539.19 521.72 562.69 L 532.71 626.74 Q 537.45 654.39 512.62 641.33 L 455.10 611.09 Q 434.00 600.00 412.90 611.09 L 355.38 641.33 Q 330.55 654.39 335.29 626.74 L 346.28 562.69 Q 350.31 539.19 333.23 522.55 L 286.70 477.19 Q 266.61 457.61 294.37 453.58 L 358.68 444.24 Q 382.27 440.81 392.83 419.43 Z" fill="url(#starGrad)"/>
+</svg>

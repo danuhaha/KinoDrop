@@ -1,0 +1,840 @@
+import SwiftUI
+
+struct TorrentPickerView: View {
+    @EnvironmentObject private var store: AppStore
+
+    let mediaItem: MediaItem?
+    let isSeries: Bool
+    let knownSeasonsCount: Int
+    let releases: [TorrentRelease]
+    let isLoading: Bool
+    let errorMessage: String?
+    @Binding var selectedSeason: Int?
+    @Binding var singleVoiceOnly: Bool
+    var requestedEpisode: MediaEpisode? = nil
+    let onInspectRelease: (TorrentRelease) -> Void
+    let onRetry: () -> Void
+
+    // Hidden multi-select filters inside popover!
+    @State private var showFiltersPopover = false
+    @State private var selectedResolutions: Set<VideoResolution> = []
+    @State private var selectedHDR: HDRType = .any
+    @State private var selectedVoices: Set<String> = []
+    @State private var selectedSubFilter: SubtitleFilter = .any
+    @State private var selectedTrackers: Set<String> = []
+    @State private var sortOption: TorrentSortOption = .recommended
+    @State private var quickFilterText: String = ""
+    @State private var hideZeroSeeders: Bool = false
+    @State private var voiceSearchQuery: String = ""
+
+    @State private var expandedTracksIDs: Set<String> = []
+
+    // MARK: - Facets
+
+    private var availableSeasons: [Int] {
+        var set = Set<Int>()
+        for r in releases {
+            for s in r.seasons { set.insert(s) }
+        }
+        return Array(set).sorted()
+    }
+
+    private var hasMultiSeasonPacks: Bool {
+        releases.contains { $0.seasons.count > 1 }
+    }
+
+    private var availableResolutions: [VideoResolution] {
+        let present = Set(releases.map(\.resolution))
+        return [.uhd, .qhd, .fhd, .hd, .sd].filter { present.contains($0) }
+    }
+
+    private var voiceCounts: [(voice: String, count: Int)] {
+        var map: [String: (display: String, count: Int)] = [:]
+        for r in releases {
+            for v in r.voices {
+                let key = v.lowercased()
+                if let existing = map[key] {
+                    map[key] = (existing.display, existing.count + 1)
+                } else {
+                    map[key] = (v, 1)
+                }
+            }
+        }
+        return map.values
+            .sorted { a, b in
+                if a.count != b.count { return a.count > b.count }
+                return a.display.localizedCaseInsensitiveCompare(b.display) == .orderedAscending
+            }
+            .map { ($0.display, $0.count) }
+    }
+
+    private var availableTrackers: [(name: String, count: Int)] {
+        var counts: [String: Int] = [:]
+        for r in releases {
+            for t in r.trackers { counts[t, default: 0] += 1 }
+        }
+        return counts.sorted { $0.value > $1.value }.map { ($0.key, $0.value) }
+    }
+
+    private var activeHiddenFiltersCount: Int {
+        var n = 0
+        n += selectedResolutions.count
+        if selectedHDR != .any { n += 1 }
+        n += selectedVoices.count
+        if singleVoiceOnly { n += 1 }
+        if selectedSubFilter != .any { n += 1 }
+        n += selectedTrackers.count
+        if !quickFilterText.trimmingCharacters(in: .whitespaces).isEmpty { n += 1 }
+        if hideZeroSeeders { n += 1 }
+        return n
+    }
+
+    private var filteredReleases: [TorrentRelease] {
+        let needle = quickFilterText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+
+        let filtered = releases.filter { r in
+            if hideZeroSeeders && r.seeders <= 0 { return false }
+            if singleVoiceOnly && !r.isSingleVoice { return false }
+
+            if let season = selectedSeason {
+                if season == -1 {
+                    if r.seasons.count <= 1 { return false }
+                } else {
+                    if !r.seasons.contains(season) { return false }
+                }
+            }
+
+            if !selectedResolutions.isEmpty && !selectedResolutions.contains(r.resolution) {
+                return false
+            }
+
+            switch selectedHDR {
+            case .any: break
+            case .hdr: if !r.isHDR { return false }
+            case .dolbyVision: if !r.isDolbyVision { return false }
+            case .sdr: if r.isHDR || r.isDolbyVision { return false }
+            }
+
+            if !selectedVoices.isEmpty {
+                let targets = selectedVoices.map { $0.lowercased() }
+                let matchesAny = targets.contains { target in
+                    r.voices.contains { $0.lowercased() == target } ||
+                    r.audioTracks.contains { ($0.trackTitle ?? "").lowercased().contains(target) }
+                }
+                if !matchesAny { return false }
+            }
+
+            switch selectedSubFilter {
+            case .any: break
+            case .withSubs: if !r.hasSubtitles { return false }
+            case .russian: if !r.hasSubtitles || !r.subtitleLanguages.contains("RUS") { return false }
+            case .english: if !r.hasSubtitles || !r.subtitleLanguages.contains("ENG") { return false }
+            }
+
+            if !selectedTrackers.isEmpty {
+                let matchesAnyTracker = r.trackers.contains { selectedTrackers.contains($0) }
+                if !matchesAnyTracker { return false }
+            }
+
+            if !needle.isEmpty {
+                let hay = "\(r.title) \(r.voices.joined(separator: " ")) \(r.trackerDisplay) \(r.ripSource ?? "") \(r.videoCodec ?? "")".lowercased()
+                if !hay.contains(needle) { return false }
+            }
+
+            return true
+        }
+
+        return filtered.sorted { a, b in
+            switch sortOption {
+            case .recommended:
+                return a.smartScore > b.smartScore
+            case .seeders:
+                if a.seeders != b.seeders { return a.seeders > b.seeders }
+                return a.resolution > b.resolution
+            case .sizeAsc:
+                if a.sizeBytes != b.sizeBytes { return a.sizeBytes < b.sizeBytes }
+                return a.seeders > b.seeders
+            case .sizeDesc:
+                if a.sizeBytes != b.sizeBytes { return a.sizeBytes > b.sizeBytes }
+                return a.seeders > b.seeders
+            case .quality:
+                if a.resolution != b.resolution { return a.resolution > b.resolution }
+                return a.seeders > b.seeders
+            case .date:
+                return (a.publishDate ?? .distantPast) > (b.publishDate ?? .distantPast)
+            }
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            // Ultra-clean Header: Title + Compact Season Pills + ONE "Фильтры" Button + Sort
+            HStack(alignment: .center, spacing: 12) {
+                HStack(alignment: .firstTextBaseline, spacing: 9) {
+                    Text("Раздачи")
+                        .font(.system(size: 21, weight: .bold))
+                        .foregroundStyle(.white)
+
+                    if !isLoading && !releases.isEmpty {
+                        Text("\(filteredReleases.count)")
+                            .font(.system(size: 13, weight: .medium, design: .rounded))
+                            .foregroundStyle(Theme.textMuted)
+                    }
+                }
+
+                // Compact Season Pills inline for series (just numbers: Все, 1, 2, 3...)
+                if isSeries && !availableSeasons.isEmpty && !isLoading {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 5) {
+                            GlassPill(text: "Все", isSelected: selectedSeason == nil) {
+                                selectedSeason = nil
+                            }
+                            ForEach(availableSeasons, id: \.self) { season in
+                                GlassPill(text: "\(season) сез.", isSelected: selectedSeason == season) {
+                                    selectedSeason = (selectedSeason == season) ? nil : season
+                                }
+                            }
+                            if hasMultiSeasonPacks {
+                                GlassPill(text: "Сборники", isSelected: selectedSeason == -1) {
+                                    selectedSeason = (selectedSeason == -1) ? nil : -1
+                                }
+                            }
+                        }
+                        .padding(.vertical, 2)
+                    }
+                }
+
+                Spacer()
+
+                if !releases.isEmpty {
+                    // Single clean "Фильтры" Liquid Glass button opening a tidy popover!
+                    Button {
+                        showFiltersPopover.toggle()
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "slider.horizontal.3")
+                                .font(.system(size: 12, weight: .medium))
+                            Text(activeHiddenFiltersCount > 0 ? "Фильтры · \(activeHiddenFiltersCount)" : "Фильтры")
+                                .font(.system(size: 12.5, weight: activeHiddenFiltersCount > 0 ? .semibold : .medium))
+                        }
+                        .foregroundStyle(activeHiddenFiltersCount > 0 ? Color.black.opacity(0.92) : Theme.textPrimary)
+                        .padding(.horizontal, 13)
+                        .padding(.vertical, 7.5)
+                        .background {
+                            if activeHiddenFiltersCount > 0 { Capsule().fill(Color.white) }
+                        }
+                        .liquidGlassCapsule(interactive: true, clear: activeHiddenFiltersCount == 0)
+                    }
+                    .buttonStyle(.plain)
+                    .popover(isPresented: $showFiltersPopover, arrowEdge: .bottom) {
+                        filtersPopoverContent
+                    }
+
+                    // Sort menu
+                    Menu {
+                        ForEach(TorrentSortOption.allCases, id: \.self) { opt in
+                            Button {
+                                sortOption = opt
+                            } label: {
+                                HStack {
+                                    Text(opt.rawValue)
+                                    if sortOption == opt { Image(systemName: "checkmark") }
+                                }
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "arrow.up.arrow.down")
+                                .font(.system(size: 11, weight: .medium))
+                            Text(sortOption.rawValue)
+                                .font(.system(size: 12.5, weight: .medium))
+                        }
+                        .foregroundStyle(Theme.textPrimary)
+                        .padding(.horizontal, 13)
+                        .padding(.vertical, 7.5)
+                        .liquidGlassCapsule(interactive: true, clear: true)
+                    }
+                    .menuStyle(.borderlessButton)
+                    .fixedSize()
+                }
+            }
+
+            if isLoading {
+                loadingState
+            } else if let err = errorMessage {
+                errorState(err)
+            } else if releases.isEmpty {
+                emptyState
+            } else {
+                if let ep = requestedEpisode {
+                    episodeHintBanner(ep)
+                }
+                releaseRows
+            }
+        }
+        .onAppear {
+            hideZeroSeeders = store.settings.hideZeroSeedersByDefault
+        }
+    }
+
+    // MARK: - Hidden Filters Popover (clean, organized, zero page clutter!)
+
+    private var filtersPopoverContent: some View {
+        let filteredVoices = voiceSearchQuery.trimmingCharacters(in: .whitespaces).isEmpty
+            ? voiceCounts
+            : voiceCounts.filter { $0.voice.localizedCaseInsensitiveContains(voiceSearchQuery) }
+
+        return VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Text("Фильтры")
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(.white)
+                Spacer()
+                if activeHiddenFiltersCount > 0 {
+                    Button("Сбросить") {
+                        resetFilters()
+                    }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(Theme.coral)
+                }
+            }
+
+            // Quick text filter
+            HStack(spacing: 7) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(Theme.textMuted)
+                TextField("Поиск по названию (HEVC, IMAX...)", text: $quickFilterText)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 12.5))
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.07)))
+
+            // Quality (multi-select!)
+            if !availableResolutions.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text("Качество (можно несколько)")
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundStyle(Theme.textMuted)
+                        Spacer()
+                        if !selectedResolutions.isEmpty {
+                            Button("Любое") { selectedResolutions.removeAll() }
+                                .buttonStyle(.plain)
+                                .font(.system(size: 11))
+                                .foregroundStyle(Theme.sky)
+                        }
+                    }
+                    HStack(spacing: 6) {
+                        GlassPill(text: "Любое", isSelected: selectedResolutions.isEmpty) {
+                            selectedResolutions.removeAll()
+                        }
+                        ForEach(availableResolutions, id: \.self) { res in
+                            let active = selectedResolutions.contains(res)
+                            GlassPill(text: res.label, isSelected: active) {
+                                if active { selectedResolutions.remove(res) }
+                                else { selectedResolutions.insert(res) }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Single voice + live seeders switches
+            VStack(alignment: .leading, spacing: 8) {
+                Toggle("Только 1 озвучка (компактнее)", isOn: $singleVoiceOnly)
+                    .toggleStyle(.switch)
+                    .font(.system(size: 12.5))
+                Toggle("Скрыть без сидов", isOn: $hideZeroSeeders)
+                    .toggleStyle(.switch)
+                    .font(.system(size: 12.5))
+            }
+
+            // HDR + Subtitles dropdowns
+            HStack(spacing: 8) {
+                Picker("HDR", selection: $selectedHDR) {
+                    ForEach(HDRType.allCases, id: \.self) { h in
+                        Text(h == .any ? "HDR: любой" : h.rawValue).tag(h)
+                    }
+                }
+                .labelsHidden()
+
+                Picker("Субтитры", selection: $selectedSubFilter) {
+                    ForEach(SubtitleFilter.allCases, id: \.self) { s in
+                        Text(s == .any ? "Субтитры: любые" : s.rawValue).tag(s)
+                    }
+                }
+                .labelsHidden()
+            }
+
+            // Trackers (multi-select chips!)
+            if !availableTrackers.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text("Трекеры (можно несколько)")
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundStyle(Theme.textMuted)
+                        Spacer()
+                        if !selectedTrackers.isEmpty {
+                            Button("Все") { selectedTrackers.removeAll() }
+                                .buttonStyle(.plain)
+                                .font(.system(size: 11))
+                                .foregroundStyle(Theme.sky)
+                        }
+                    }
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            ForEach(availableTrackers, id: \.name) { item in
+                                let active = selectedTrackers.contains(item.name)
+                                GlassPill(text: item.name, isSelected: active, badge: item.count) {
+                                    if active { selectedTrackers.remove(item.name) }
+                                    else { selectedTrackers.insert(item.name) }
+                                }
+                            }
+                        }
+                        .padding(.vertical, 2)
+                    }
+                }
+            }
+
+            // Voiceover multi-select list
+            if !voiceCounts.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text(selectedVoices.isEmpty ? "Озвучка (можно несколько)" : "Озвучка · выбрано \(selectedVoices.count)")
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundStyle(Theme.textMuted)
+                        Spacer()
+                        if !selectedVoices.isEmpty {
+                            Button("Снять все") { selectedVoices.removeAll() }
+                                .buttonStyle(.plain)
+                                .font(.system(size: 11))
+                                .foregroundStyle(Theme.sky)
+                        }
+                    }
+
+                    TextField("Найти студию или Оригинал...", text: $voiceSearchQuery)
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 12))
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 6)
+                        .background(RoundedRectangle(cornerRadius: 7).fill(Color.white.opacity(0.06)))
+
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 2) {
+                            ForEach(filteredVoices, id: \.voice) { vc in
+                                let active = selectedVoices.contains(where: { $0.lowercased() == vc.voice.lowercased() })
+                                Button {
+                                    if let existing = selectedVoices.first(where: { $0.lowercased() == vc.voice.lowercased() }) {
+                                        selectedVoices.remove(existing)
+                                    } else {
+                                        selectedVoices.insert(vc.voice)
+                                    }
+                                } label: {
+                                    HStack(spacing: 8) {
+                                        Image(systemName: active ? "checkmark.circle.fill" : "circle")
+                                            .font(.system(size: 13))
+                                            .foregroundStyle(active ? .white : Theme.textMuted)
+                                        Text(vc.voice)
+                                            .font(.system(size: 12.5, weight: active ? .semibold : .regular))
+                                            .foregroundStyle(active ? .white : Theme.textSecondary)
+                                        Spacer()
+                                        Text("\(vc.count)")
+                                            .font(.system(size: 11, design: .rounded))
+                                            .foregroundStyle(Theme.textMuted)
+                                    }
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 5.5)
+                                    .background(RoundedRectangle(cornerRadius: 6).fill(active ? Color.white.opacity(0.14) : Color.clear))
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                    .frame(height: 150)
+                }
+            }
+        }
+        .padding(16)
+        .frame(width: 340)
+        .background(Theme.bgElevated)
+    }
+
+    private func episodeHintBanner(_ ep: MediaEpisode) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "checkmark.circle.fill")
+                .font(.system(size: 12))
+                .foregroundStyle(Theme.mint)
+            Text("Выбрана серия \(ep.code) — нажмите на любую раздачу, чтобы скачать только её.")
+                .font(.system(size: 12.5))
+                .foregroundStyle(Theme.textSecondary)
+            Spacer()
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 9)
+        .liquidGlassRounded(12, clear: true)
+    }
+
+    // MARK: - Release Rows
+
+    private var releaseRows: some View {
+        Group {
+            if filteredReleases.isEmpty {
+                VStack(spacing: 12) {
+                    Text("Нет раздач под выбранные фильтры")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Theme.textPrimary)
+                    GlassPill(text: "Сбросить фильтры", isSelected: true) {
+                        resetFilters()
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 44)
+            } else {
+                LazyVStack(spacing: 7) {
+                    ForEach(filteredReleases) { release in
+                        CompactReleaseRow(
+                            release: release,
+                            isSeries: isSeries,
+                            isExpanded: expandedTracksIDs.contains(release.id),
+                            isDownloaded: store.hasDownloaded(releaseId: release.id),
+                            onInspectFiles: {
+                                onInspectRelease(release)
+                            },
+                            onPlayOnline: {
+                                Task {
+                                    if isSeries && requestedEpisode == nil {
+                                        // For multi-episode series without a picked episode, open episode picker so user can click Play on exact episode (or stream playlist from there)
+                                        onInspectRelease(release)
+                                    } else {
+                                        let title = [mediaItem?.title, requestedEpisode?.code, requestedEpisode?.name]
+                                            .compactMap { $0 }
+                                            .joined(separator: " · ")
+                                        await store.playOnline(
+                                            release: release,
+                                            mediaItem: mediaItem,
+                                            displayTitle: title.isEmpty ? nil : title,
+                                            selectionLabel: requestedEpisode?.code ?? "Онлайн"
+                                        )
+                                    }
+                                }
+                            },
+                            onToggleTracks: {
+                                withAnimation(.easeInOut(duration: 0.2)) {
+                                    if expandedTracksIDs.contains(release.id) {
+                                        expandedTracksIDs.remove(release.id)
+                                    } else {
+                                        expandedTracksIDs.insert(release.id)
+                                    }
+                                }
+                            },
+                            onDownload: {
+                                Task { await store.download(release: release, mediaItem: mediaItem) }
+                            },
+                            onCopyMagnet: {
+                                if store.launcher.copyMagnet(release) {
+                                    store.showToast("Magnet-ссылка скопирована", icon: "doc.on.doc")
+                                }
+                            },
+                            onOpenTracker: {
+                                store.launcher.openTrackerPage(release)
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: - States
+
+    private var loadingState: some View {
+        HStack(spacing: 10) {
+            ProgressView().controlSize(.small)
+            Text("Ищем раздачи...")
+                .font(.system(size: 13.5))
+                .foregroundStyle(Theme.textSecondary)
+        }
+        .padding(.vertical, 24)
+    }
+
+    private func errorState(_ msg: String) -> some View {
+        HStack(spacing: 14) {
+            Image(systemName: "wifi.exclamationmark")
+                .font(.system(size: 18))
+                .foregroundStyle(Theme.coral)
+            Text(msg)
+                .font(.system(size: 13))
+                .foregroundStyle(Theme.textSecondary)
+            Spacer()
+            GlassPill(text: "Повторить", isSelected: true, action: onRetry)
+        }
+        .padding(14)
+        .liquidGlassRounded(14, clear: true)
+    }
+
+    private var emptyState: some View {
+        Text("Раздачи не найдены — нажмите на лупу в карточке выше, чтобы уточнить запрос.")
+            .font(.system(size: 13.5))
+            .foregroundStyle(Theme.textSecondary)
+            .padding(.vertical, 28)
+    }
+
+    private func resetFilters() {
+        selectedResolutions.removeAll()
+        selectedHDR = .any
+        selectedVoices.removeAll()
+        singleVoiceOnly = false
+        selectedSubFilter = .any
+        selectedTrackers.removeAll()
+        quickFilterText = ""
+        hideZeroSeeders = false
+    }
+}
+
+// MARK: - Clean, Low-Text Release Row (80% less visual noise!)
+
+private struct CompactReleaseRow: View {
+    let release: TorrentRelease
+    let isSeries: Bool
+    let isExpanded: Bool
+    let isDownloaded: Bool
+    let onInspectFiles: () -> Void
+    let onPlayOnline: () -> Void
+    let onToggleTracks: () -> Void
+    let onDownload: () -> Void
+    let onCopyMagnet: () -> Void
+    let onOpenTracker: () -> Void
+
+    @State private var hovered = false
+
+    /// Clean synthesized primary headline instead of dumping 180-char raw RuTracker title
+    private var primaryHeadline: String {
+        if !release.voices.isEmpty {
+            let shown = release.voices.prefix(3).joined(separator: " · ")
+            let more = release.voices.count > 3 ? " +\(release.voices.count - 3)" : ""
+            return shown + more
+        }
+        // Fallback: trimmed release title
+        return String(release.title.prefix(64))
+    }
+
+    private var secondarySpecLine: String {
+        var parts: [String] = []
+        if let season = release.seasonLabel {
+            if let ep = release.episodesLabel {
+                let epStr = ep.lowercased().contains("сер") ? ep : "серии \(ep)"
+                parts.append("\(season) · \(epStr)")
+            } else {
+                parts.append(season)
+            }
+        }
+        if let rip = release.ripSource { parts.append(rip) }
+        if let codec = release.videoCodec { parts.append(codec) }
+        if release.hasSubtitles { parts.append("SUB") }
+        if let firstTracker = release.trackers.first { parts.append(firstTracker) }
+        return parts.joined(separator: "  ·  ")
+    }
+
+    private var hasTracksInfo: Bool {
+        !release.audioTracks.isEmpty || !release.subtitleTracks.isEmpty || release.videoTrack != nil
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .center, spacing: 16) {
+                // Quality badge (clean monochrome)
+                VStack(spacing: 1) {
+                    Text(release.resolution != .unknown ? release.resolution.label : "SD")
+                        .font(.system(size: 12.5, weight: .bold, design: .rounded))
+                        .foregroundStyle(.white)
+                    if release.isDolbyVision {
+                        Text("DV")
+                            .font(.system(size: 9, weight: .bold))
+                            .foregroundStyle(Theme.textSecondary)
+                    } else if release.isHDR {
+                        Text("HDR")
+                            .font(.system(size: 9, weight: .bold))
+                            .foregroundStyle(Theme.textSecondary)
+                    }
+                }
+                .frame(width: 50, height: 38)
+                .background(
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .fill(Color.white.opacity(release.resolution == .uhd ? 0.13 : 0.06))
+                )
+
+                // Crisp 2-line summary (voices + compact specs)
+                VStack(alignment: .leading, spacing: 3.5) {
+                    HStack(spacing: 6) {
+                        Text(primaryHeadline)
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
+
+                        if isDownloaded {
+                            Image(systemName: "checkmark.circle.fill")
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(Theme.mint)
+                        }
+                    }
+
+                    Text(secondarySpecLine)
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.textMuted)
+                        .lineLimit(1)
+                }
+
+                Spacer(minLength: 10)
+
+                // Size + Seeders
+                VStack(alignment: .trailing, spacing: 2.5) {
+                    Text(release.sizeFormatted)
+                        .font(.system(size: 13.5, weight: .semibold, design: .rounded))
+                        .foregroundStyle(.white)
+                        .monospacedDigit()
+
+                    HStack(spacing: 7) {
+                        if let perEp = release.perEpisodeSizeFormatted {
+                            Text(perEp)
+                                .font(.system(size: 11))
+                                .foregroundStyle(Theme.textMuted)
+                        }
+                        HStack(spacing: 2) {
+                            Image(systemName: "arrow.up")
+                                .font(.system(size: 9, weight: .bold))
+                            Text("\(release.seeders)")
+                                .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                                .monospacedDigit()
+                        }
+                        .foregroundStyle(release.seeders > 0 ? Theme.mint : Theme.coral)
+                    }
+                }
+                .frame(minWidth: 100, alignment: .trailing)
+
+                // Actions: Play Online + Episodes/Files + Download + More
+                HStack(spacing: 7) {
+                    Button(action: onPlayOnline) {
+                        HStack(spacing: 5) {
+                            Image(systemName: "play.fill")
+                                .font(.system(size: 10.5))
+                            if !isSeries {
+                                Text("Смотреть")
+                                    .font(.system(size: 12.5, weight: .semibold))
+                            }
+                        }
+                        .foregroundStyle(Color.black.opacity(0.92))
+                        .padding(.horizontal, isSeries ? 10 : 13)
+                        .padding(.vertical, 7)
+                        .background(Capsule().fill(release.hasDownloadTarget ? Color.white : Color.white.opacity(0.25)))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!release.hasDownloadTarget)
+                    .help(isSeries ? "Выбрать серию и смотреть онлайн" : "Смотреть онлайн в плеере (TorrServer)")
+
+                    Button(action: onInspectFiles) {
+                        Text(isSeries ? "Серии" : "Файлы")
+                            .font(.system(size: 12.5, weight: .medium))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 7)
+                            .liquidGlassCapsule(interactive: true, clear: true)
+                    }
+                    .buttonStyle(.plain)
+
+                    Button(action: onDownload) {
+                        HStack(spacing: 4) {
+                            Image(systemName: "arrow.down")
+                                .font(.system(size: 10.5, weight: .bold))
+                            Text("Скачать")
+                                .font(.system(size: 12.5, weight: .medium))
+                        }
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 7)
+                        .liquidGlassCapsule(interactive: true, clear: true)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!release.hasDownloadTarget)
+                    .help("Отправить раздачу в торрент-клиент")
+
+                    Menu {
+                        Text(release.title)
+                        Divider()
+                        if hasTracksInfo {
+                            Button {
+                                onToggleTracks()
+                            } label: {
+                                Label(isExpanded ? "Скрыть дорожки" : "Дорожки MediaInfo", systemImage: "waveform.path")
+                            }
+                        }
+                        Button { onCopyMagnet() } label: {
+                            Label("Копировать magnet", systemImage: "link")
+                        }
+                        if release.detailsUrl != nil {
+                            Button { onOpenTracker() } label: {
+                                Label("Открыть на трекере", systemImage: "safari")
+                            }
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(Theme.textSecondary)
+                            .frame(width: 28, height: 28)
+                            .liquidGlassCircle(interactive: true, clear: true)
+                    }
+                    .menuStyle(.borderlessButton)
+                    .fixedSize()
+                }
+            }
+            .padding(.horizontal, 15)
+            .padding(.vertical, 12)
+            .contentShape(Rectangle())
+            .onTapGesture(perform: onInspectFiles)
+            .help(release.title)
+
+            if isExpanded && hasTracksInfo {
+                Divider().background(Theme.border)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(release.title)
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(Theme.textMuted)
+                        .padding(.bottom, 2)
+                    ForEach(Array(release.audioTracks.enumerated()), id: \.offset) { idx, track in
+                        HStack(spacing: 8) {
+                            Text(idx == 0 ? "АУДИО" : "")
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundStyle(Theme.textMuted)
+                                .frame(width: 60, alignment: .leading)
+                            QuietTag(text: (track.language ?? "UND").uppercased(), color: .white)
+                            if let ch = track.channelBadge { QuietTag(text: ch) }
+                            if let title = track.trackTitle, !title.isEmpty {
+                                Text(title)
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(Theme.textPrimary)
+                                    .lineLimit(1)
+                            }
+                        }
+                    }
+                }
+                .padding(.horizontal, 15)
+                .padding(.vertical, 10)
+                .background(Color.black.opacity(0.22))
+            }
+        }
+        .background(
+            RoundedRectangle(cornerRadius: 13, style: .continuous)
+                .fill(hovered ? Theme.surfaceHover : Theme.surface)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 13, style: .continuous)
+                .strokeBorder(hovered ? Theme.borderStrong : Theme.border, lineWidth: 0.75)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+        .onHover { hovered = $0 }
+    }
+}

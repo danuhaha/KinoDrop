@@ -1,0 +1,411 @@
+import SwiftUI
+
+enum SearchScope: String, CaseIterable {
+    case all = "Всё"
+    case movie = "Фильмы"
+    case tv = "Сериалы"
+
+    var mediaKind: MediaKind? {
+        switch self {
+        case .all: return nil
+        case .movie: return .movie
+        case .tv: return .tv
+        }
+    }
+}
+
+struct SearchView: View {
+    @EnvironmentObject private var store: AppStore
+
+    @Binding var searchFocusTrigger: Int
+    let onSelectMedia: (MediaItem) -> Void
+
+    @State private var query: String = ""
+    @State private var scope: SearchScope = .all
+    @State private var results: [MediaItem] = []
+    @State private var isSearching = false
+    @State private var errorMessage: String?
+    @State private var searchTask: Task<Void, Never>?
+
+    // Direct raw parser search mode
+    @State private var rawMode = false
+    @State private var rawReleases: [TorrentRelease] = []
+    @State private var rawSeason: Int? = nil
+    @State private var rawSingleVoice: Bool = false
+    @State private var rawInspectingRelease: TorrentRelease? = nil
+    @State private var isLoadingRaw = false
+    @State private var rawError: String?
+
+    @FocusState private var isSearchFieldFocused: Bool
+
+    private let gridColumns = [
+        GridItem(.adaptive(minimum: 168, maximum: 205), spacing: 22)
+    ]
+
+    private var isQueryEmpty: Bool {
+        query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            // Subtle ambient mist behind hero
+            RadialGradient(
+                colors: [
+                    Color.white.opacity(isQueryEmpty ? 0.065 : 0.025),
+                    Color.clear
+                ],
+                center: .top,
+                startRadius: 40,
+                endRadius: 540
+            )
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
+            .animation(.easeInOut(duration: 0.45), value: isQueryEmpty)
+
+            ScrollView {
+                VStack(spacing: 28) {
+                    searchHero
+                        .animation(.spring(response: 0.46, dampingFraction: 0.86), value: isQueryEmpty)
+
+                    ZStack(alignment: .top) {
+                        if isQueryEmpty {
+                            idleShelves
+                                .transition(.opacity.combined(with: .offset(y: 12)))
+                        } else if rawMode {
+                            TorrentPickerView(
+                                mediaItem: nil,
+                                isSeries: false,
+                                knownSeasonsCount: 0,
+                                releases: rawReleases,
+                                isLoading: isLoadingRaw,
+                                errorMessage: rawError,
+                                selectedSeason: $rawSeason,
+                                singleVoiceOnly: $rawSingleVoice,
+                                onInspectRelease: { rel in
+                                    withAnimation(.spring(response: 0.25, dampingFraction: 0.9)) {
+                                        rawInspectingRelease = rel
+                                    }
+                                },
+                                onRetry: {
+                                    Task { await performRawSearch(query) }
+                                }
+                            )
+                            .transition(.opacity.combined(with: .offset(y: 10)))
+                        } else {
+                            resultsGrid
+                                .transition(.opacity.combined(with: .offset(y: 10)))
+                        }
+                    }
+                    .animation(.spring(response: 0.42, dampingFraction: 0.88), value: isQueryEmpty)
+                    .animation(.easeInOut(duration: 0.22), value: rawMode)
+                }
+                .padding(.horizontal, 36)
+                .padding(.top, isQueryEmpty ? 124 : 78)
+                .padding(.bottom, 52)
+                .animation(.spring(response: 0.46, dampingFraction: 0.86), value: isQueryEmpty)
+            }
+
+            if let rel = rawInspectingRelease {
+                TorrentFilesOverlay(
+                    release: rel,
+                    mediaItem: nil,
+                    onSwitchToSingleVoice: { rawSingleVoice = true },
+                    onClose: {
+                        withAnimation(.easeOut(duration: 0.18)) {
+                            rawInspectingRelease = nil
+                        }
+                    }
+                )
+                .zIndex(50)
+                .transition(.opacity)
+            }
+        }
+        .background(Theme.bg)
+        .onAppear {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                isSearchFieldFocused = true
+            }
+        }
+        .onChange(of: searchFocusTrigger) { _, _ in
+            isSearchFieldFocused = true
+        }
+        .onChange(of: query) { _, newValue in
+            scheduleSearch(newValue)
+        }
+        .onChange(of: scope) { _, _ in
+            if !isQueryEmpty && !rawMode {
+                scheduleSearch(query, immediate: true)
+            }
+        }
+    }
+
+    // MARK: - Smoothly Animated Liquid Glass Search Hero
+
+    private var searchHero: some View {
+        VStack(spacing: 16) {
+            if isQueryEmpty {
+                VStack(spacing: 8) {
+                    Text("KinoDrop")
+                        .font(.system(size: 38, weight: .bold))
+                        .foregroundStyle(.white)
+                    Text("Найдите фильм или сериал, выберите нужную серию и озвучку — без лишнего.")
+                        .font(.system(size: 14.5))
+                        .foregroundStyle(Theme.textSecondary)
+                }
+                .padding(.bottom, 4)
+                .transition(.opacity.combined(with: .scale(scale: 0.94, anchor: .top)).combined(with: .offset(y: -10)))
+            }
+
+            // Floating Liquid Glass Search Capsule — smoothly expands width on typing!
+            HStack(spacing: 12) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 17, weight: .medium))
+                    .foregroundStyle(isSearchFieldFocused ? .white : Theme.textMuted)
+
+                TextField("Сопрано, Интерстеллар, Разделение...", text: $query)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 17, weight: .regular))
+                    .foregroundStyle(.white)
+                    .focused($isSearchFieldFocused)
+                    .onSubmit {
+                        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard !trimmed.isEmpty else { return }
+                        if rawMode {
+                            Task { await performRawSearch(trimmed) }
+                        } else {
+                            scheduleSearch(trimmed, immediate: true)
+                        }
+                    }
+
+                if isSearching || isLoadingRaw {
+                    ProgressView()
+                        .controlSize(.small)
+                } else if !query.isEmpty {
+                    Button {
+                        withAnimation(.spring(response: 0.42, dampingFraction: 0.86)) {
+                            query = ""
+                            results = []
+                            rawMode = false
+                            rawReleases = []
+                            errorMessage = nil
+                        }
+                        isSearchFieldFocused = true
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 16))
+                            .foregroundStyle(Theme.textMuted)
+                    }
+                    .buttonStyle(.plain)
+                    .transition(.opacity.combined(with: .scale(scale: 0.8)))
+                }
+
+                Text("⌘K")
+                    .font(.system(size: 11, weight: .medium, design: .monospaced))
+                    .foregroundStyle(Theme.textMuted)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3)
+                    .background(Capsule().fill(Color.white.opacity(0.08)))
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 15)
+            .frame(maxWidth: isQueryEmpty ? 640 : .infinity)
+            .liquidGlassCapsule(interactive: true)
+            .shadow(color: .black.opacity(0.32), radius: 20, y: 8)
+
+            // Scope Pills + Raw Parser Toggle
+            HStack(spacing: 8) {
+                if isQueryEmpty { Spacer(minLength: 0) }
+
+                LiquidGlassGroup(spacing: 8) {
+                    HStack(spacing: 8) {
+                        ForEach(SearchScope.allCases, id: \.self) { s in
+                            GlassPill(text: s.rawValue, isSelected: !rawMode && scope == s) {
+                                rawMode = false
+                                scope = s
+                            }
+                        }
+                    }
+                }
+
+                Spacer(minLength: 0)
+
+                if !isQueryEmpty {
+                    GlassPill(
+                        text: rawMode ? "К карточкам" : "Напрямую в парсере",
+                        icon: rawMode ? "square.grid.2x2" : "bolt.fill",
+                        isSelected: rawMode
+                    ) {
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            rawMode.toggle()
+                        }
+                        if rawMode {
+                            Task { await performRawSearch(query) }
+                        }
+                    }
+                    .transition(.opacity.combined(with: .scale(scale: 0.92)))
+                }
+            }
+            .frame(maxWidth: isQueryEmpty ? 640 : .infinity)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    // MARK: - Clean Idle Shelves (no random recent-search chips!)
+
+    private var idleShelves: some View {
+        VStack(alignment: .leading, spacing: 32) {
+            if !store.bookmarks.isEmpty {
+                VStack(alignment: .leading, spacing: 14) {
+                    Text("Закладки")
+                        .font(.system(size: 18, weight: .bold))
+                        .foregroundStyle(Theme.textPrimary)
+
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 18) {
+                            ForEach(store.bookmarks.prefix(12)) { bm in
+                                PosterCardView(item: bm.item) {
+                                    onSelectMedia(bm.item)
+                                }
+                                .frame(width: 162)
+                            }
+                        }
+                        .padding(.vertical, 4)
+                    }
+                }
+            }
+
+            let recentDownloads = uniqueHistoryMediaItems(limit: 12)
+            if !recentDownloads.isEmpty {
+                VStack(alignment: .leading, spacing: 14) {
+                    Text("Недавно скачивали")
+                        .font(.system(size: 18, weight: .bold))
+                        .foregroundStyle(Theme.textPrimary)
+
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 18) {
+                            ForEach(recentDownloads) { item in
+                                PosterCardView(item: item) {
+                                    onSelectMedia(item)
+                                }
+                                .frame(width: 162)
+                            }
+                        }
+                        .padding(.vertical, 4)
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    // MARK: - Search Results Grid
+
+    private var resultsGrid: some View {
+        Group {
+            if let err = errorMessage {
+                VStack(spacing: 14) {
+                    Text(err)
+                        .font(.system(size: 14))
+                        .foregroundStyle(Theme.textSecondary)
+                        .multilineTextAlignment(.center)
+                    HStack(spacing: 10) {
+                        GlassPill(text: "Повторить", isSelected: true) {
+                            scheduleSearch(query, immediate: true)
+                        }
+                        GlassPill(text: "Искать в парсере") {
+                            rawMode = true
+                            Task { await performRawSearch(query) }
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 60)
+            } else if results.isEmpty && !isSearching {
+                VStack(spacing: 14) {
+                    Text("В каталоге TMDB ничего не найдено")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(Theme.textPrimary)
+                    GlassPill(text: "Искать «\(query)» напрямую в парсере", isSelected: true) {
+                        rawMode = true
+                        Task { await performRawSearch(query) }
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 60)
+            } else {
+                LazyVGrid(columns: gridColumns, spacing: 26) {
+                    ForEach(results) { item in
+                        PosterCardView(item: item) {
+                            onSelectMedia(item)
+                        }
+                    }
+                }
+                .animation(.easeOut(duration: 0.22), value: results.map(\.uniqueKey))
+            }
+        }
+    }
+
+    // MARK: - Search Execution
+
+    private func scheduleSearch(_ text: String, immediate: Bool = false) {
+        searchTask?.cancel()
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            results = []
+            errorMessage = nil
+            isSearching = false
+            return
+        }
+
+        if rawMode {
+            searchTask = Task {
+                if !immediate { try? await Task.sleep(nanoseconds: 420_000_000) }
+                guard !Task.isCancelled else { return }
+                await performRawSearch(trimmed)
+            }
+            return
+        }
+
+        searchTask = Task {
+            if !immediate { try? await Task.sleep(nanoseconds: 280_000_000) }
+            guard !Task.isCancelled else { return }
+            isSearching = true
+            errorMessage = nil
+            do {
+                let found = try await store.tmdb.search(query: trimmed, filter: scope.mediaKind, settings: store.settings)
+                guard !Task.isCancelled else { return }
+                self.results = found
+            } catch {
+                guard !Task.isCancelled else { return }
+                self.errorMessage = error.localizedDescription
+            }
+            self.isSearching = false
+        }
+    }
+
+    private func performRawSearch(_ text: String) async {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        isLoadingRaw = true
+        rawError = nil
+        do {
+            self.rawReleases = try await store.parser.searchRaw(query: trimmed, settings: store.settings)
+        } catch {
+            self.rawError = error.localizedDescription
+            self.rawReleases = []
+        }
+        isLoadingRaw = false
+    }
+
+    private func uniqueHistoryMediaItems(limit: Int) -> [MediaItem] {
+        var seen = Set<String>()
+        var out: [MediaItem] = []
+        for entry in store.history {
+            if let m = entry.mediaItem, seen.insert(m.uniqueKey).inserted {
+                out.append(m)
+                if out.count >= limit { break }
+            }
+        }
+        return out
+    }
+}
