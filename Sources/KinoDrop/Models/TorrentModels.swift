@@ -116,7 +116,7 @@ struct FFProbeStream: Decodable, Hashable, Identifiable {
 
 // MARK: - Parsed & Enriched Release
 
-enum VideoResolution: Int, CaseIterable, Comparable, Hashable {
+enum VideoResolution: Int, CaseIterable, Comparable, Hashable, Codable {
     case unknown = 0
     case sd = 480
     case hd = 720
@@ -140,21 +140,21 @@ enum VideoResolution: Int, CaseIterable, Comparable, Hashable {
     }
 }
 
-enum HDRType: String, CaseIterable, Hashable {
+enum HDRType: String, CaseIterable, Hashable, Codable {
     case any = "Любой"
     case hdr = "HDR"
     case dolbyVision = "Dolby Vision"
     case sdr = "SDR"
 }
 
-enum SubtitleFilter: String, CaseIterable, Hashable {
+enum SubtitleFilter: String, CaseIterable, Hashable, Codable {
     case any = "Любые"
     case withSubs = "С субтитрами"
     case russian = "Русские"
     case english = "Английские"
 }
 
-enum TorrentSortOption: String, CaseIterable, Hashable {
+enum TorrentSortOption: String, CaseIterable, Hashable, Codable {
     case recommended = "Рекомендуемые"
     case seeders = "По сидам"
     case sizeAsc = "Размер ↑"

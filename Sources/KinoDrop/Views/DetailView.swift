@@ -12,7 +12,6 @@ struct DetailView: View {
 
     // TV Season & Episodes shelf
     @State private var selectedSeason: Int? = nil
-    @State private var singleVoiceOnly: Bool = false
     @State private var episodesBySeason: [Int: [MediaEpisode]] = [:]
     @State private var loadingEpisodesSeason: Int? = nil
     @State private var selectedEpisode: MediaEpisode? = nil
@@ -65,7 +64,6 @@ struct DetailView: View {
                                 isLoading: isLoadingTorrents,
                                 errorMessage: torrentError,
                                 selectedSeason: $selectedSeason,
-                                singleVoiceOnly: $singleVoiceOnly,
                                 requestedEpisode: selectedEpisode,
                                 onInspectRelease: { rel in
                                     withAnimation(.spring(response: 0.25, dampingFraction: 0.9)) {
@@ -99,9 +97,6 @@ struct DetailView: View {
                     episodesLookup: episodesBySeason,
                     preselectedSeason: selectedEpisode?.seasonNumber ?? selectedSeason,
                     preselectedEpisode: selectedEpisode?.episodeNumber,
-                    onSwitchToSingleVoice: {
-                        singleVoiceOnly = true
-                    },
                     onClose: {
                         withAnimation(.easeOut(duration: 0.18)) {
                             inspectingRelease = nil
@@ -414,12 +409,19 @@ struct DetailView: View {
                                         }
                                         .overlay(alignment: .bottom) {
                                             HStack {
-                                                Text(ep.code)
-                                                    .font(.system(size: 11, weight: .bold, design: .rounded))
-                                                    .foregroundStyle(.white)
-                                                    .padding(.horizontal, 8)
-                                                    .padding(.vertical, 3.5)
-                                                    .liquidGlassCapsule(clear: true)
+                                                HStack(spacing: 5) {
+                                                    if store.isLastUsedEpisode(ep, for: displayItem) {
+                                                        Circle()
+                                                            .fill(Theme.mint)
+                                                            .frame(width: 6.5, height: 6.5)
+                                                    }
+                                                    Text(ep.code)
+                                                        .font(.system(size: 11, weight: .bold, design: .rounded))
+                                                        .foregroundStyle(.white)
+                                                }
+                                                .padding(.horizontal, 8)
+                                                .padding(.vertical, 3.5)
+                                                .liquidGlassCapsule(clear: true)
                                                 Spacer()
                                                 if let rt = ep.runtime, rt > 0 {
                                                     Text("\(rt) мин")

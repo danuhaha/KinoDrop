@@ -85,11 +85,6 @@ struct PosterCardView: View {
                             Text("·")
                         }
                         Text(item.kind.localizedLabel)
-                        if store.hasDownloadedMedia(item.uniqueKey) {
-                            Image(systemName: "arrow.down.circle.fill")
-                                .font(.system(size: 10))
-                                .foregroundStyle(Theme.mint)
-                        }
                     }
                     .font(.system(size: 11.5, weight: .regular))
                     .foregroundStyle(Theme.textMuted)

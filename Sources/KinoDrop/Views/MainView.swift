@@ -3,7 +3,6 @@ import SwiftUI
 enum NavTab: String, CaseIterable, Identifiable {
     case search = "Поиск"
     case bookmarks = "Закладки"
-    case history = "История"
     case settings = "Настройки"
 
     var id: String { rawValue }
@@ -12,12 +11,11 @@ enum NavTab: String, CaseIterable, Identifiable {
         switch self {
         case .search: return "magnifyingglass"
         case .bookmarks: return "bookmark"
-        case .history: return "clock"
         case .settings: return "gearshape"
         }
     }
 
-    static var mainTabs: [NavTab] { [.search, .bookmarks, .history] }
+    static var mainTabs: [NavTab] { [.search, .bookmarks] }
 }
 
 struct MainView: View {
@@ -188,12 +186,6 @@ struct MainView: View {
                 }
             case .bookmarks:
                 BookmarksView { media in
-                    withAnimation(.spring(response: 0.34, dampingFraction: 0.88)) {
-                        selectedMedia = media
-                    }
-                }
-            case .history:
-                HistoryView { media in
                     withAnimation(.spring(response: 0.34, dampingFraction: 0.88)) {
                         selectedMedia = media
                     }

@@ -8,6 +8,13 @@ enum ParserType: String, Codable, CaseIterable, Hashable {
 enum TorrServerMode: String, Codable, CaseIterable, Hashable {
     case local = "Встроенный на этом Mac"
     case remote = "Свой сервер (LAN / Tailscale)"
+
+    var shortTitle: String {
+        switch self {
+        case .local: return "Встроенный"
+        case .remote: return "Свой сервер"
+        }
+    }
 }
 
 struct AppSettings: Codable, Equatable {
@@ -18,15 +25,14 @@ struct AppSettings: Codable, Equatable {
     var secondaryParserApiKey: String = ""
     var useSecondaryParser: Bool = false
 
-    // TMDB (works without VPN via Lampa's public cub.red / imagetmdb.com mirrors!)
+    // TMDB (uses built-in public proxy mirrors automatically unless custom proxy is enabled)
     var tmdbApiKey: String = "4ef0d7355d9ffb5151e987764708ce96"
-    var useLampaTmdbProxy: Bool = true
     var tmdbProxyApiUrl: String = ""
     var tmdbProxyImageUrl: String = ""
     var useTmdbProxy: Bool = false
 
     // Torrent handoff
-    var preferredTorrentAppPath: String = "" // empty = macOS default handler for magnet:/torrent
+    var preferredTorrentAppPath: String = "" // empty = auto-detect
 
     // Online Streaming (TorrServer + IINA / VLC / custom player)
     var torrServerMode: TorrServerMode = .local
@@ -36,18 +42,16 @@ struct AppSettings: Codable, Equatable {
     var torrServerUsername: String = ""
     var torrServerPassword: String = ""
     var preferredPlayerAppPath: String = "" // empty = auto-detect IINA -> VLC -> Infuse -> Movist -> Elmedia
-    var selectiveDownloadViaTorrServer: Bool = true
 
     // Preferences
-    var hideZeroSeedersByDefault: Bool = false
     var preferRussianTitles: Bool = true
 
     enum CodingKeys: String, CodingKey {
         case parserType, parserUrl, parserApiKey, secondaryParserUrl, secondaryParserApiKey, useSecondaryParser
-        case tmdbApiKey, useLampaTmdbProxy, tmdbProxyApiUrl, tmdbProxyImageUrl, useTmdbProxy
+        case tmdbApiKey, tmdbProxyApiUrl, tmdbProxyImageUrl, useTmdbProxy
         case preferredTorrentAppPath
-        case torrServerMode, torrServerLocalPort, torrServerBindWifiIP, torrServerRemoteUrl, torrServerUsername, torrServerPassword, preferredPlayerAppPath, selectiveDownloadViaTorrServer
-        case hideZeroSeedersByDefault, preferRussianTitles
+        case torrServerMode, torrServerLocalPort, torrServerBindWifiIP, torrServerRemoteUrl, torrServerUsername, torrServerPassword, preferredPlayerAppPath
+        case preferRussianTitles
     }
 
     init() {}
@@ -61,7 +65,6 @@ struct AppSettings: Codable, Equatable {
         secondaryParserApiKey = try c.decodeIfPresent(String.self, forKey: .secondaryParserApiKey) ?? ""
         useSecondaryParser = try c.decodeIfPresent(Bool.self, forKey: .useSecondaryParser) ?? false
         tmdbApiKey = try c.decodeIfPresent(String.self, forKey: .tmdbApiKey) ?? "4ef0d7355d9ffb5151e987764708ce96"
-        useLampaTmdbProxy = try c.decodeIfPresent(Bool.self, forKey: .useLampaTmdbProxy) ?? true
         tmdbProxyApiUrl = try c.decodeIfPresent(String.self, forKey: .tmdbProxyApiUrl) ?? ""
         tmdbProxyImageUrl = try c.decodeIfPresent(String.self, forKey: .tmdbProxyImageUrl) ?? ""
         useTmdbProxy = try c.decodeIfPresent(Bool.self, forKey: .useTmdbProxy) ?? false
@@ -74,27 +77,9 @@ struct AppSettings: Codable, Equatable {
         torrServerUsername = try c.decodeIfPresent(String.self, forKey: .torrServerUsername) ?? ""
         torrServerPassword = try c.decodeIfPresent(String.self, forKey: .torrServerPassword) ?? ""
         preferredPlayerAppPath = try c.decodeIfPresent(String.self, forKey: .preferredPlayerAppPath) ?? ""
-        selectiveDownloadViaTorrServer = try c.decodeIfPresent(Bool.self, forKey: .selectiveDownloadViaTorrServer) ?? true
 
-        hideZeroSeedersByDefault = try c.decodeIfPresent(Bool.self, forKey: .hideZeroSeedersByDefault) ?? false
         preferRussianTitles = try c.decodeIfPresent(Bool.self, forKey: .preferRussianTitles) ?? true
     }
-}
-
-struct HistoryEntry: Identifiable, Codable, Hashable {
-    let id: String              // unique release id or mediaKey
-    let mediaKey: String        // "movie-157336" or "raw-<hash>"
-    let mediaItem: MediaItem?
-    let releaseTitle: String
-    let magnetUri: String?
-    let torrentLink: String?
-    let resolutionLabel: String
-    let voices: [String]
-    let seasonLabel: String?
-    let sizeFormatted: String
-    let trackerDisplay: String
-    let downloadedAt: Date
-    var watched: Bool
 }
 
 struct BookmarkItem: Identifiable, Codable, Hashable {
@@ -103,4 +88,46 @@ struct BookmarkItem: Identifiable, Codable, Hashable {
     let addedAt: Date
     var watched: Bool
     var note: String?
+}
+
+struct LastMediaActivity: Codable, Equatable, Hashable {
+    let mediaKey: String
+    let releaseId: String
+    let infoHash: String?
+    let releaseTitle: String
+    let fileIndex: Int?
+    let fileName: String?
+    let seasonNumber: Int?
+    let episodeNumber: Int?
+    let episodeLabel: String?
+    let updatedAt: Date
+}
+
+struct SavedTorrentFilters: Codable, Equatable {
+    var resolutions: [VideoResolution] = []
+    var hdr: HDRType = .any
+    var voices: [String] = []
+    var singleVoiceOnly: Bool = false
+    var subFilter: SubtitleFilter = .any
+    var trackers: [String] = []
+    var hideZeroSeeders: Bool = false
+    var sortOption: TorrentSortOption = .recommended
+
+    enum CodingKeys: String, CodingKey {
+        case resolutions, hdr, voices, singleVoiceOnly, subFilter, trackers, hideZeroSeeders, sortOption
+    }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        resolutions = try c.decodeIfPresent([VideoResolution].self, forKey: .resolutions) ?? []
+        hdr = try c.decodeIfPresent(HDRType.self, forKey: .hdr) ?? .any
+        voices = try c.decodeIfPresent([String].self, forKey: .voices) ?? []
+        singleVoiceOnly = try c.decodeIfPresent(Bool.self, forKey: .singleVoiceOnly) ?? false
+        subFilter = try c.decodeIfPresent(SubtitleFilter.self, forKey: .subFilter) ?? .any
+        trackers = try c.decodeIfPresent([String].self, forKey: .trackers) ?? []
+        hideZeroSeeders = try c.decodeIfPresent(Bool.self, forKey: .hideZeroSeeders) ?? false
+        sortOption = try c.decodeIfPresent(TorrentSortOption.self, forKey: .sortOption) ?? .recommended
+    }
 }

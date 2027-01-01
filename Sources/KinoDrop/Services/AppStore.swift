@@ -13,14 +13,17 @@ final class AppStore: ObservableObject {
     @Published var settings: AppSettings {
         didSet { save(settings, to: settingsURL) }
     }
-    @Published var history: [HistoryEntry] {
-        didSet { save(history, to: historyURL) }
-    }
     @Published var bookmarks: [BookmarkItem] {
         didSet { save(bookmarks, to: bookmarksURL) }
     }
-    @Published var recentSearches: [String] {
-        didSet { save(recentSearches, to: searchesURL) }
+    @Published var recentMedia: [MediaItem] {
+        didSet { save(recentMedia, to: recentMediaURL) }
+    }
+    @Published var lastActivityByMedia: [String: LastMediaActivity] {
+        didSet { save(lastActivityByMedia, to: lastActivityURL) }
+    }
+    @Published var savedFilters: SavedTorrentFilters {
+        didSet { save(savedFilters, to: savedFiltersURL) }
     }
     @Published var toast: ToastMessage?
 
@@ -31,9 +34,10 @@ final class AppStore: ObservableObject {
 
     private let baseDir: URL
     private var settingsURL: URL { baseDir.appendingPathComponent("settings.json") }
-    private var historyURL: URL { baseDir.appendingPathComponent("history.json") }
     private var bookmarksURL: URL { baseDir.appendingPathComponent("bookmarks.json") }
-    private var searchesURL: URL { baseDir.appendingPathComponent("recent_searches.json") }
+    private var recentMediaURL: URL { baseDir.appendingPathComponent("recent_media.json") }
+    private var lastActivityURL: URL { baseDir.appendingPathComponent("last_activity.json") }
+    private var savedFiltersURL: URL { baseDir.appendingPathComponent("filters.json") }
     private var toastTask: Task<Void, Never>?
 
     init() {
@@ -42,9 +46,10 @@ final class AppStore: ObservableObject {
         try? FileManager.default.createDirectory(at: baseDir, withIntermediateDirectories: true)
 
         self.settings = Self.load(AppSettings.self, from: baseDir.appendingPathComponent("settings.json")) ?? AppSettings()
-        self.history = Self.load([HistoryEntry].self, from: baseDir.appendingPathComponent("history.json")) ?? []
         self.bookmarks = Self.load([BookmarkItem].self, from: baseDir.appendingPathComponent("bookmarks.json")) ?? []
-        self.recentSearches = Self.load([String].self, from: baseDir.appendingPathComponent("recent_searches.json")) ?? []
+        self.recentMedia = Self.load([MediaItem].self, from: baseDir.appendingPathComponent("recent_media.json")) ?? []
+        self.lastActivityByMedia = Self.load([String: LastMediaActivity].self, from: baseDir.appendingPathComponent("last_activity.json")) ?? [:]
+        self.savedFilters = Self.load(SavedTorrentFilters.self, from: baseDir.appendingPathComponent("filters.json")) ?? SavedTorrentFilters()
     }
 
     // MARK: - Toast
@@ -63,9 +68,19 @@ final class AppStore: ObservableObject {
         }
     }
 
-    // MARK: - Downloads & History
+    // MARK: - Downloads & Streaming
 
-    func download(release: TorrentRelease, mediaItem: MediaItem?, customMagnet: String? = nil, selectionLabel: String? = nil) async {
+    func download(
+        release: TorrentRelease,
+        mediaItem: MediaItem?,
+        customMagnet: String? = nil,
+        selectionLabel: String? = nil,
+        fileIndex: Int? = nil,
+        fileName: String? = nil,
+        seasonNumber: Int? = nil,
+        episodeNumber: Int? = nil,
+        episodeLabel: String? = nil
+    ) async {
         do {
             let msg: String
             if let custom = customMagnet, !custom.isEmpty {
@@ -74,7 +89,15 @@ final class AppStore: ObservableObject {
             } else {
                 msg = try await launcher.launch(release: release, settings: settings)
             }
-            recordDownload(release: release, mediaItem: mediaItem, selectionLabel: selectionLabel)
+            recordActivity(
+                mediaItem: mediaItem,
+                release: release,
+                fileIndex: fileIndex,
+                fileName: fileName,
+                seasonNumber: seasonNumber,
+                episodeNumber: episodeNumber,
+                episodeLabel: episodeLabel
+            )
             showToast(msg, icon: "arrow.down.circle.fill")
         } catch {
             showToast(error.localizedDescription, icon: "exclamationmark.triangle.fill", isError: true)
@@ -92,9 +115,9 @@ final class AppStore: ObservableObject {
         selectionLabel: String?
     ) async {
         let isSubset = !selectedEntries.isEmpty && selectedEntries.count < totalFilesInTorrent
+        let primaryEntry = Self.pickLatestEntry(from: selectedEntries)
 
         if isSubset,
-           settings.selectiveDownloadViaTorrServer,
            let appURL = TorrentLauncher.resolvedTorrentAppURL(settings: settings),
            TorrentLauncher.supportsDirectHTTPDownload(appURL: appURL) {
             let appName = appURL.deletingPathExtension().lastPathComponent
@@ -111,12 +134,14 @@ final class AppStore: ObservableObject {
                     }
                 )
                 try await launcher.launchDirectHTTPDownloads(urls: urls, appURL: appURL)
-                let sizeSum = selectedEntries.reduce(Int64(0)) { $0 + $1.sizeBytes }
-                recordDownload(
-                    release: release,
+                recordActivity(
                     mediaItem: mediaItem,
-                    selectionLabel: selectionLabel,
-                    overrideSizeFormatted: TorrentParser.formatBytes(sizeSum)
+                    release: release,
+                    fileIndex: primaryEntry?.index,
+                    fileName: primaryEntry?.fileName,
+                    seasonNumber: primaryEntry?.seasonNumber ?? release.seasons.first,
+                    episodeNumber: primaryEntry?.episodeNumber,
+                    episodeLabel: primaryEntry?.episodeBadge ?? selectionLabel
                 )
                 let labelText = selectionLabel.map { " (\($0))" } ?? ""
                 showToast("Отправлено в \(appName)\(labelText)", icon: "arrow.down.circle.fill")
@@ -129,7 +154,16 @@ final class AppStore: ObservableObject {
 
         // Full torrent OR pure BitTorrent client (e.g. qBittorrent with BEP 53 &so= support)
         guard let baseMagnet = release.magnetUri, !baseMagnet.isEmpty else {
-            await download(release: release, mediaItem: mediaItem, selectionLabel: selectionLabel)
+            await download(
+                release: release,
+                mediaItem: mediaItem,
+                selectionLabel: selectionLabel,
+                fileIndex: isSubset ? primaryEntry?.index : nil,
+                fileName: isSubset ? primaryEntry?.fileName : nil,
+                seasonNumber: isSubset ? (primaryEntry?.seasonNumber ?? release.seasons.first) : nil,
+                episodeNumber: isSubset ? primaryEntry?.episodeNumber : nil,
+                episodeLabel: isSubset ? (primaryEntry?.episodeBadge ?? selectionLabel) : nil
+            )
             return
         }
         let indices = Set(selectedEntries.map(\.index))
@@ -138,7 +172,17 @@ final class AppStore: ObservableObject {
             selectedIndices: indices,
             totalFiles: totalFilesInTorrent
         )
-        await download(release: release, mediaItem: mediaItem, customMagnet: targeted, selectionLabel: isSubset ? selectionLabel : nil)
+        await download(
+            release: release,
+            mediaItem: mediaItem,
+            customMagnet: targeted,
+            selectionLabel: isSubset ? selectionLabel : nil,
+            fileIndex: isSubset ? primaryEntry?.index : nil,
+            fileName: isSubset ? primaryEntry?.fileName : nil,
+            seasonNumber: isSubset ? (primaryEntry?.seasonNumber ?? release.seasons.first) : nil,
+            episodeNumber: isSubset ? primaryEntry?.episodeNumber : nil,
+            episodeLabel: isSubset ? (primaryEntry?.episodeBadge ?? selectionLabel) : nil
+        )
     }
 
     func playOnline(
@@ -147,7 +191,9 @@ final class AppStore: ObservableObject {
         fileIndexZeroBased: Int? = nil,
         preferredFileName: String? = nil,
         displayTitle: String? = nil,
-        selectionLabel: String? = nil
+        selectionLabel: String? = nil,
+        seasonNumber: Int? = nil,
+        episodeNumber: Int? = nil
     ) async {
         showToast("Запускаем стрим...", icon: "play.circle.fill")
         do {
@@ -162,7 +208,16 @@ final class AppStore: ObservableObject {
                     self?.showToast(status, icon: "play.circle.fill")
                 }
             )
-            recordDownload(release: release, mediaItem: mediaItem, selectionLabel: selectionLabel ?? "Онлайн")
+            let epLabel = (selectionLabel == "Онлайн") ? nil : selectionLabel
+            recordActivity(
+                mediaItem: mediaItem,
+                release: release,
+                fileIndex: fileIndexZeroBased,
+                fileName: preferredFileName,
+                seasonNumber: seasonNumber,
+                episodeNumber: episodeNumber,
+                episodeLabel: epLabel
+            )
             let effectivePath = settings.preferredPlayerAppPath.isEmpty ? TorrServerManager.autoDetectPlayerPath() : settings.preferredPlayerAppPath
             let playerName = (effectivePath as NSString).deletingPathExtension.components(separatedBy: "/").last ?? "плеере"
             showToast("Открыто в \(playerName)", icon: "play.circle.fill")
@@ -182,55 +237,112 @@ final class AppStore: ObservableObject {
                     self?.showToast(status, icon: "play.circle.fill")
                 }
             )
-            recordDownload(release: release, mediaItem: mediaItem, selectionLabel: "Плейлист онлайн")
+            recordActivity(mediaItem: mediaItem, release: release)
             showToast("Плейлист открыт в плеере", icon: "play.circle.fill")
         } catch {
             showToast(error.localizedDescription, icon: "exclamationmark.triangle.fill", isError: true)
         }
     }
 
-    func recordDownload(release: TorrentRelease, mediaItem: MediaItem?, selectionLabel: String? = nil, overrideSizeFormatted: String? = nil) {
-        let entry = HistoryEntry(
-            id: release.id,
-            mediaKey: mediaItem?.uniqueKey ?? "raw-\(release.id)",
-            mediaItem: mediaItem,
-            releaseTitle: selectionLabel != nil ? "\(release.title) [\(selectionLabel!)]" : release.title,
-            magnetUri: release.magnetUri,
-            torrentLink: release.torrentLink,
-            resolutionLabel: release.resolution.label,
-            voices: release.voices,
-            seasonLabel: selectionLabel ?? release.seasonLabel,
-            sizeFormatted: overrideSizeFormatted ?? release.sizeFormatted,
-            trackerDisplay: release.trackerDisplay,
-            downloadedAt: Date(),
-            watched: false
+    // MARK: - Per-Media Last Activity (Last Release & Episode)
+
+    func recordActivity(
+        mediaItem: MediaItem?,
+        release: TorrentRelease,
+        fileIndex: Int? = nil,
+        fileName: String? = nil,
+        seasonNumber: Int? = nil,
+        episodeNumber: Int? = nil,
+        episodeLabel: String? = nil
+    ) {
+        guard let mediaKey = mediaItem?.uniqueKey else { return }
+        let hash = TorrentFileInspector.extractInfoHash(from: release.magnetUri ?? release.torrentLink ?? "")?.lowercased()
+        let formattedLabel: String? = {
+            if let l = episodeLabel, !l.isEmpty { return l }
+            if let e = episodeNumber {
+                if let s = seasonNumber {
+                    return String(format: "S%02dE%02d", s, e)
+                }
+                return "E\(String(format: "%02d", e))"
+            }
+            return nil
+        }()
+
+        lastActivityByMedia[mediaKey] = LastMediaActivity(
+            mediaKey: mediaKey,
+            releaseId: release.id,
+            infoHash: hash,
+            releaseTitle: release.title,
+            fileIndex: fileIndex,
+            fileName: fileName,
+            seasonNumber: seasonNumber,
+            episodeNumber: episodeNumber,
+            episodeLabel: formattedLabel,
+            updatedAt: Date()
         )
-        history.removeAll { $0.id == entry.id }
-        history.insert(entry, at: 0)
-        if history.count > 300 {
-            history = Array(history.prefix(300))
+    }
+
+    func lastActivity(for mediaItem: MediaItem?) -> LastMediaActivity? {
+        guard let key = mediaItem?.uniqueKey else { return nil }
+        return lastActivityByMedia[key]
+    }
+
+    func isLastUsedRelease(_ release: TorrentRelease, for mediaItem: MediaItem?) -> Bool {
+        guard let act = lastActivity(for: mediaItem) else { return false }
+        if act.releaseId == release.id { return true }
+        if let savedHash = act.infoHash, !savedHash.isEmpty,
+           let relHash = TorrentFileInspector.extractInfoHash(from: release.magnetUri ?? release.torrentLink ?? "")?.lowercased(),
+           savedHash == relHash {
+            return true
         }
+        return act.releaseTitle == release.title
     }
 
-    func hasDownloaded(releaseId: String) -> Bool {
-        history.contains { $0.id == releaseId }
+    func isLastUsedFile(_ file: TorrentFileEntry, in release: TorrentRelease, for mediaItem: MediaItem?) -> Bool {
+        guard isLastUsedRelease(release, for: mediaItem),
+              let act = lastActivity(for: mediaItem) else {
+            return false
+        }
+        if let savedName = act.fileName, !savedName.isEmpty,
+           savedName.lowercased() == file.fileName.lowercased() {
+            return true
+        }
+        if let savedIdx = act.fileIndex, savedIdx == file.index {
+            return true
+        }
+        if let savedEp = act.episodeNumber, file.episodeNumber == savedEp {
+            if let savedSeason = act.seasonNumber, let fileSeason = file.seasonNumber {
+                return savedSeason == fileSeason
+            }
+            return true
+        }
+        return false
     }
 
-    func hasDownloadedMedia(_ mediaKey: String) -> Bool {
-        history.contains { $0.mediaKey == mediaKey }
+    func isLastUsedEpisode(_ ep: MediaEpisode, for mediaItem: MediaItem?) -> Bool {
+        guard let act = lastActivity(for: mediaItem),
+              let savedEp = act.episodeNumber,
+              savedEp == ep.episodeNumber else {
+            return false
+        }
+        if let savedSeason = act.seasonNumber {
+            return savedSeason == ep.seasonNumber
+        }
+        return ep.seasonNumber == 1
     }
 
-    func toggleHistoryWatched(entryId: String) {
-        guard let idx = history.firstIndex(where: { $0.id == entryId }) else { return }
-        history[idx].watched.toggle()
-    }
-
-    func removeHistoryEntry(entryId: String) {
-        history.removeAll { $0.id == entryId }
-    }
-
-    func clearHistory() {
-        history.removeAll()
+    private static func pickLatestEntry(from entries: [TorrentFileEntry]) -> TorrentFileEntry? {
+        let videos = entries.filter { $0.kind == .video }
+        let pool = videos.isEmpty ? entries : videos
+        return pool.max { a, b in
+            let sa = a.seasonNumber ?? -1
+            let sb = b.seasonNumber ?? -1
+            if sa != sb { return sa < sb }
+            let ea = a.episodeNumber ?? -1
+            let eb = b.episodeNumber ?? -1
+            if ea != eb { return ea < eb }
+            return a.index < b.index
+        }
     }
 
     // MARK: - Bookmarks
@@ -258,26 +370,25 @@ final class AppStore: ObservableObject {
     }
 
     func isWatched(_ item: MediaItem) -> Bool {
-        if let b = bookmarks.first(where: { $0.id == item.uniqueKey }), b.watched {
-            return true
-        }
-        return history.contains { $0.mediaKey == item.uniqueKey && $0.watched }
+        bookmarks.first(where: { $0.id == item.uniqueKey })?.watched ?? false
     }
 
-    // MARK: - Recent Searches
+    // MARK: - Recent Search Cards
 
-    func addRecentSearch(_ query: String) {
-        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard trimmed.count >= 2 else { return }
-        recentSearches.removeAll { $0.lowercased() == trimmed.lowercased() }
-        recentSearches.insert(trimmed, at: 0)
-        if recentSearches.count > 12 {
-            recentSearches = Array(recentSearches.prefix(12))
+    func addRecentMedia(_ item: MediaItem) {
+        recentMedia.removeAll { $0.uniqueKey == item.uniqueKey }
+        recentMedia.insert(item, at: 0)
+        if recentMedia.count > 20 {
+            recentMedia = Array(recentMedia.prefix(20))
         }
     }
 
-    func removeRecentSearch(_ query: String) {
-        recentSearches.removeAll { $0 == query }
+    func removeRecentMedia(_ item: MediaItem) {
+        recentMedia.removeAll { $0.uniqueKey == item.uniqueKey }
+    }
+
+    func clearRecentMedia() {
+        recentMedia.removeAll()
     }
 
     // MARK: - Persistence

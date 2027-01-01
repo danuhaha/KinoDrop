@@ -3,7 +3,7 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")" && pwd)"
 APP_NAME="KinoDrop"
-VERSION="${APP_VERSION:-1.2.0}"
+VERSION="${APP_VERSION:-1.3.0}"
 DMG_NAME="$APP_NAME-$VERSION-AppleSilicon.dmg"
 DMG_PATH="$ROOT_DIR/$DMG_NAME"
 STAGE_DIR="$ROOT_DIR/.build/dmg-stage"

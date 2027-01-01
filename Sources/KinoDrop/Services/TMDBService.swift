@@ -40,16 +40,13 @@ final class TMDBService {
                 return URL(string: "\(normalizedProxy)/https://image.tmdb.org/t/p/\(size)\(cleanPath)")
             }
         }
-        if settings.useLampaTmdbProxy {
-            // Public Lampa mirror: works reliably without VPN
-            return URL(string: "https://imagetmdb.com/t/p/\(size)\(cleanPath)")
-        }
-        return URL(string: "https://image.tmdb.org/t/p/\(size)\(cleanPath)")
+        // Built-in public Lampa mirror: works reliably without VPN
+        return URL(string: "https://imagetmdb.com/t/p/\(size)\(cleanPath)")
     }
 
     private func buildAPIURL(endpoint: String, queryItems: [URLQueryItem], settings: AppSettings, forceDirect: Bool = false) throws -> URL {
         let baseHost: String
-        if !forceDirect && settings.useLampaTmdbProxy && !settings.useTmdbProxy {
+        if !forceDirect && !settings.useTmdbProxy {
             baseHost = "https://apitmdb.cub.red/3/"
         } else {
             baseHost = "https://api.themoviedb.org/3/"
@@ -170,7 +167,7 @@ final class TMDBService {
             URLQueryItem(name: "page", value: "1")
         ]
         let url = try buildAPIURL(endpoint: endpoint, queryItems: items, settings: settings)
-        let fallback = try? buildAPIURL(endpoint: endpoint, queryItems: items, settings: settings, forceDirect: settings.useLampaTmdbProxy)
+        let fallback = try? buildAPIURL(endpoint: endpoint, queryItems: items, settings: settings, forceDirect: !settings.useTmdbProxy)
         let decoded: TMDBSearchResponse = try await fetch(url, fallbackURL: fallback)
         return decoded.results.compactMap { $0.toMediaItem(forcedKind: forcedKind) }
     }

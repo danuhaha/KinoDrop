@@ -3,7 +3,7 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")" && pwd)"
 APP_NAME="KinoDrop"
-VERSION="${APP_VERSION:-1.2.0}"
+VERSION="${APP_VERSION:-1.3.0}"
 APP_DIR="$ROOT_DIR/$APP_NAME.app"
 CONTENTS_DIR="$APP_DIR/Contents"
 MACOS_DIR="$CONTENTS_DIR/MacOS"

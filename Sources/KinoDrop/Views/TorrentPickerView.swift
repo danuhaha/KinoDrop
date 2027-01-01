@@ -10,24 +10,25 @@ struct TorrentPickerView: View {
     let isLoading: Bool
     let errorMessage: String?
     @Binding var selectedSeason: Int?
-    @Binding var singleVoiceOnly: Bool
     var requestedEpisode: MediaEpisode? = nil
     let onInspectRelease: (TorrentRelease) -> Void
     let onRetry: () -> Void
 
-    // Hidden multi-select filters inside popover!
+    // Local popover/search UI state; actual filters live persistently in store.savedFilters!
     @State private var showFiltersPopover = false
-    @State private var selectedResolutions: Set<VideoResolution> = []
-    @State private var selectedHDR: HDRType = .any
-    @State private var selectedVoices: Set<String> = []
-    @State private var selectedSubFilter: SubtitleFilter = .any
-    @State private var selectedTrackers: Set<String> = []
-    @State private var sortOption: TorrentSortOption = .recommended
     @State private var quickFilterText: String = ""
-    @State private var hideZeroSeeders: Bool = false
     @State private var voiceSearchQuery: String = ""
 
     @State private var expandedTracksIDs: Set<String> = []
+
+    private var selectedResolutions: Set<VideoResolution> { Set(store.savedFilters.resolutions) }
+    private var selectedHDR: HDRType { store.savedFilters.hdr }
+    private var selectedVoices: Set<String> { Set(store.savedFilters.voices) }
+    private var singleVoiceOnly: Bool { store.savedFilters.singleVoiceOnly }
+    private var selectedSubFilter: SubtitleFilter { store.savedFilters.subFilter }
+    private var selectedTrackers: Set<String> { Set(store.savedFilters.trackers) }
+    private var hideZeroSeeders: Bool { store.savedFilters.hideZeroSeeders }
+    private var sortOption: TorrentSortOption { store.savedFilters.sortOption }
 
     // MARK: - Facets
 
@@ -44,7 +45,7 @@ struct TorrentPickerView: View {
     }
 
     private var availableResolutions: [VideoResolution] {
-        let present = Set(releases.map(\.resolution))
+        let present = Set(releases.map(\.resolution)).union(selectedResolutions)
         return [.uhd, .qhd, .fhd, .hd, .sd].filter { present.contains($0) }
     }
 
@@ -60,8 +61,17 @@ struct TorrentPickerView: View {
                 }
             }
         }
+        for saved in store.savedFilters.voices {
+            let key = saved.lowercased()
+            if map[key] == nil {
+                map[key] = (saved, 0)
+            }
+        }
         return map.values
             .sorted { a, b in
+                let aSel = selectedVoices.contains(where: { $0.lowercased() == a.display.lowercased() })
+                let bSel = selectedVoices.contains(where: { $0.lowercased() == b.display.lowercased() })
+                if aSel != bSel { return aSel }
                 if a.count != b.count { return a.count > b.count }
                 return a.display.localizedCaseInsensitiveCompare(b.display) == .orderedAscending
             }
@@ -73,7 +83,18 @@ struct TorrentPickerView: View {
         for r in releases {
             for t in r.trackers { counts[t, default: 0] += 1 }
         }
-        return counts.sorted { $0.value > $1.value }.map { ($0.key, $0.value) }
+        for saved in store.savedFilters.trackers where counts[saved] == nil {
+            counts[saved] = 0
+        }
+        return counts
+            .sorted { a, b in
+                let aSel = selectedTrackers.contains(a.key)
+                let bSel = selectedTrackers.contains(b.key)
+                if aSel != bSel { return aSel }
+                if a.value != b.value { return a.value > b.value }
+                return a.key.localizedCaseInsensitiveCompare(b.key) == .orderedAscending
+            }
+            .map { ($0.key, $0.value) }
     }
 
     private var activeHiddenFiltersCount: Int {
@@ -234,7 +255,7 @@ struct TorrentPickerView: View {
                     Menu {
                         ForEach(TorrentSortOption.allCases, id: \.self) { opt in
                             Button {
-                                sortOption = opt
+                                store.savedFilters.sortOption = opt
                             } label: {
                                 HStack {
                                     Text(opt.rawValue)
@@ -271,9 +292,6 @@ struct TorrentPickerView: View {
                 }
                 releaseRows
             }
-        }
-        .onAppear {
-            hideZeroSeeders = store.settings.hideZeroSeedersByDefault
         }
     }
 
@@ -322,7 +340,7 @@ struct TorrentPickerView: View {
                             .foregroundStyle(Theme.textMuted)
                         Spacer()
                         if !selectedResolutions.isEmpty {
-                            Button("Любое") { selectedResolutions.removeAll() }
+                            Button("Любое") { store.savedFilters.resolutions.removeAll() }
                                 .buttonStyle(.plain)
                                 .font(.system(size: 11))
                                 .foregroundStyle(Theme.sky)
@@ -330,13 +348,16 @@ struct TorrentPickerView: View {
                     }
                     HStack(spacing: 6) {
                         GlassPill(text: "Любое", isSelected: selectedResolutions.isEmpty) {
-                            selectedResolutions.removeAll()
+                            store.savedFilters.resolutions.removeAll()
                         }
                         ForEach(availableResolutions, id: \.self) { res in
                             let active = selectedResolutions.contains(res)
                             GlassPill(text: res.label, isSelected: active) {
-                                if active { selectedResolutions.remove(res) }
-                                else { selectedResolutions.insert(res) }
+                                if active {
+                                    store.savedFilters.resolutions.removeAll { $0 == res }
+                                } else {
+                                    store.savedFilters.resolutions.append(res)
+                                }
                             }
                         }
                     }
@@ -345,24 +366,24 @@ struct TorrentPickerView: View {
 
             // Single voice + live seeders switches
             VStack(alignment: .leading, spacing: 8) {
-                Toggle("Только 1 озвучка (компактнее)", isOn: $singleVoiceOnly)
+                Toggle("Только 1 озвучка (компактнее)", isOn: $store.savedFilters.singleVoiceOnly)
                     .toggleStyle(.switch)
                     .font(.system(size: 12.5))
-                Toggle("Скрыть без сидов", isOn: $hideZeroSeeders)
+                Toggle("Скрыть без сидов", isOn: $store.savedFilters.hideZeroSeeders)
                     .toggleStyle(.switch)
                     .font(.system(size: 12.5))
             }
 
             // HDR + Subtitles dropdowns
             HStack(spacing: 8) {
-                Picker("HDR", selection: $selectedHDR) {
+                Picker("HDR", selection: $store.savedFilters.hdr) {
                     ForEach(HDRType.allCases, id: \.self) { h in
                         Text(h == .any ? "HDR: любой" : h.rawValue).tag(h)
                     }
                 }
                 .labelsHidden()
 
-                Picker("Субтитры", selection: $selectedSubFilter) {
+                Picker("Субтитры", selection: $store.savedFilters.subFilter) {
                     ForEach(SubtitleFilter.allCases, id: \.self) { s in
                         Text(s == .any ? "Субтитры: любые" : s.rawValue).tag(s)
                     }
@@ -379,7 +400,7 @@ struct TorrentPickerView: View {
                             .foregroundStyle(Theme.textMuted)
                         Spacer()
                         if !selectedTrackers.isEmpty {
-                            Button("Все") { selectedTrackers.removeAll() }
+                            Button("Все") { store.savedFilters.trackers.removeAll() }
                                 .buttonStyle(.plain)
                                 .font(.system(size: 11))
                                 .foregroundStyle(Theme.sky)
@@ -390,8 +411,11 @@ struct TorrentPickerView: View {
                             ForEach(availableTrackers, id: \.name) { item in
                                 let active = selectedTrackers.contains(item.name)
                                 GlassPill(text: item.name, isSelected: active, badge: item.count) {
-                                    if active { selectedTrackers.remove(item.name) }
-                                    else { selectedTrackers.insert(item.name) }
+                                    if active {
+                                        store.savedFilters.trackers.removeAll { $0 == item.name }
+                                    } else {
+                                        store.savedFilters.trackers.append(item.name)
+                                    }
                                 }
                             }
                         }
@@ -409,7 +433,7 @@ struct TorrentPickerView: View {
                             .foregroundStyle(Theme.textMuted)
                         Spacer()
                         if !selectedVoices.isEmpty {
-                            Button("Снять все") { selectedVoices.removeAll() }
+                            Button("Снять все") { store.savedFilters.voices.removeAll() }
                                 .buttonStyle(.plain)
                                 .font(.system(size: 11))
                                 .foregroundStyle(Theme.sky)
@@ -428,10 +452,10 @@ struct TorrentPickerView: View {
                             ForEach(filteredVoices, id: \.voice) { vc in
                                 let active = selectedVoices.contains(where: { $0.lowercased() == vc.voice.lowercased() })
                                 Button {
-                                    if let existing = selectedVoices.first(where: { $0.lowercased() == vc.voice.lowercased() }) {
-                                        selectedVoices.remove(existing)
+                                    if active {
+                                        store.savedFilters.voices.removeAll { $0.lowercased() == vc.voice.lowercased() }
                                     } else {
-                                        selectedVoices.insert(vc.voice)
+                                        store.savedFilters.voices.append(vc.voice)
                                     }
                                 } label: {
                                     HStack(spacing: 8) {
@@ -496,12 +520,15 @@ struct TorrentPickerView: View {
                 .padding(.vertical, 44)
             } else {
                 LazyVStack(spacing: 7) {
+                    let lastAct = store.lastActivity(for: mediaItem)
                     ForEach(filteredReleases) { release in
+                        let isLast = store.isLastUsedRelease(release, for: mediaItem)
                         CompactReleaseRow(
                             release: release,
                             isSeries: isSeries,
                             isExpanded: expandedTracksIDs.contains(release.id),
-                            isDownloaded: store.hasDownloaded(releaseId: release.id),
+                            isLastUsed: isLast,
+                            lastEpisodeLabel: isLast ? lastAct?.episodeLabel : nil,
                             onInspectFiles: {
                                 onInspectRelease(release)
                             },
@@ -518,7 +545,9 @@ struct TorrentPickerView: View {
                                             release: release,
                                             mediaItem: mediaItem,
                                             displayTitle: title.isEmpty ? nil : title,
-                                            selectionLabel: requestedEpisode?.code ?? "Онлайн"
+                                            selectionLabel: requestedEpisode?.code ?? "Онлайн",
+                                            seasonNumber: requestedEpisode?.seasonNumber,
+                                            episodeNumber: requestedEpisode?.episodeNumber
                                         )
                                     }
                                 }
@@ -585,14 +614,14 @@ struct TorrentPickerView: View {
     }
 
     private func resetFilters() {
-        selectedResolutions.removeAll()
-        selectedHDR = .any
-        selectedVoices.removeAll()
-        singleVoiceOnly = false
-        selectedSubFilter = .any
-        selectedTrackers.removeAll()
+        store.savedFilters.resolutions.removeAll()
+        store.savedFilters.hdr = .any
+        store.savedFilters.voices.removeAll()
+        store.savedFilters.singleVoiceOnly = false
+        store.savedFilters.subFilter = .any
+        store.savedFilters.trackers.removeAll()
+        store.savedFilters.hideZeroSeeders = false
         quickFilterText = ""
-        hideZeroSeeders = false
     }
 }
 
@@ -602,7 +631,8 @@ private struct CompactReleaseRow: View {
     let release: TorrentRelease
     let isSeries: Bool
     let isExpanded: Bool
-    let isDownloaded: Bool
+    let isLastUsed: Bool
+    let lastEpisodeLabel: String?
     let onInspectFiles: () -> Void
     let onPlayOnline: () -> Void
     let onToggleTracks: () -> Void
@@ -670,16 +700,23 @@ private struct CompactReleaseRow: View {
 
                 // Crisp 2-line summary (voices + compact specs)
                 VStack(alignment: .leading, spacing: 3.5) {
-                    HStack(spacing: 6) {
+                    HStack(spacing: 7) {
+                        if isLastUsed {
+                            Circle()
+                                .fill(Theme.mint)
+                                .frame(width: 7.5, height: 7.5)
+                        }
                         Text(primaryHeadline)
                             .font(.system(size: 14, weight: .medium))
                             .foregroundStyle(.white)
                             .lineLimit(1)
-
-                        if isDownloaded {
-                            Image(systemName: "checkmark.circle.fill")
-                                .font(.system(size: 11.5))
+                        if let epLabel = lastEpisodeLabel, !epLabel.isEmpty {
+                            Text(epLabel)
+                                .font(.system(size: 10.5, weight: .semibold, design: .rounded))
                                 .foregroundStyle(Theme.mint)
+                                .padding(.horizontal, 6.5)
+                                .padding(.vertical, 2)
+                                .background(Capsule().fill(Theme.mint.opacity(0.14)))
                         }
                     }
 

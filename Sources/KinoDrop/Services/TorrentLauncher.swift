@@ -76,15 +76,48 @@ final class TorrentLauncher {
         NSWorkspace.shared.open(url)
     }
 
+    /// Auto-detects the default magnet: handler or a common installed Mac torrent client / download manager.
+    static func autoDetectTorrentAppPath() -> String {
+        if let magnetURL = URL(string: "magnet:?xt=urn:btih:0000000000000000000000000000000000000000"),
+           let appURL = NSWorkspace.shared.urlForApplication(toOpen: magnetURL),
+           FileManager.default.fileExists(atPath: appURL.path) {
+            return appURL.path
+        }
+
+        let appNames = [
+            "qBittorrent.app",
+            "Free Download Manager.app",
+            "Transmission.app",
+            "Folx.app",
+            "WebTorrent.app",
+            "Deluge.app",
+            "uTorrent Web.app",
+            "BitTorrent Web.app"
+        ]
+        let searchRoots = [
+            "/Applications",
+            (NSHomeDirectory() as NSString).appendingPathComponent("Applications")
+        ]
+        for root in searchRoots {
+            for name in appNames {
+                let path = (root as NSString).appendingPathComponent(name)
+                if FileManager.default.fileExists(atPath: path) {
+                    return path
+                }
+            }
+        }
+        return ""
+    }
+
     /// Resolves the target download manager / torrent client `.app` URL
     static func resolvedTorrentAppURL(settings: AppSettings) -> URL? {
         let customPath = settings.preferredTorrentAppPath.trimmingCharacters(in: .whitespacesAndNewlines)
         if !customPath.isEmpty, FileManager.default.fileExists(atPath: customPath) {
             return URL(fileURLWithPath: customPath)
         }
-        if let magnetURL = URL(string: "magnet:?xt=urn:btih:0000000000000000000000000000000000000000"),
-           let appURL = NSWorkspace.shared.urlForApplication(toOpen: magnetURL) {
-            return appURL
+        let detected = autoDetectTorrentAppPath()
+        if !detected.isEmpty {
+            return URL(fileURLWithPath: detected)
         }
         return nil
     }
@@ -122,31 +155,18 @@ final class TorrentLauncher {
         }
     }
 
-    /// Detects the currently registered macOS default handler for magnet: links
-    static func defaultMagnetAppName() -> String? {
-        guard let magnetURL = URL(string: "magnet:?xt=urn:btih:0000000000000000000000000000000000000000"),
-              let appURL = NSWorkspace.shared.urlForApplication(toOpen: magnetURL) else {
-            return nil
-        }
-        return appURL.deletingPathExtension().lastPathComponent
-    }
-
     // MARK: - Private
 
     @MainActor
     private func openWithTorrentClient(url: URL, settings: AppSettings) async throws {
-        let customPath = settings.preferredTorrentAppPath.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !customPath.isEmpty {
-            let appURL = URL(fileURLWithPath: customPath)
-            if FileManager.default.fileExists(atPath: customPath) {
-                let config = NSWorkspace.OpenConfiguration()
-                config.activates = true
-                do {
-                    try await NSWorkspace.shared.open([url], withApplicationAt: appURL, configuration: config)
-                    return
-                } catch {
-                    throw TorrentLaunchError.openFailed(error.localizedDescription)
-                }
+        if let appURL = Self.resolvedTorrentAppURL(settings: settings) {
+            let config = NSWorkspace.OpenConfiguration()
+            config.activates = true
+            do {
+                try await NSWorkspace.shared.open([url], withApplicationAt: appURL, configuration: config)
+                return
+            } catch {
+                throw TorrentLaunchError.openFailed(error.localizedDescription)
             }
         }
 

@@ -8,7 +8,6 @@ struct TorrentFilesOverlay: View {
     var episodesLookup: [Int: [MediaEpisode]] = [:]
     var preselectedSeason: Int? = nil
     var preselectedEpisode: Int? = nil
-    var onSwitchToSingleVoice: (() -> Void)? = nil
     let onClose: () -> Void
 
     @State private var inspected: InspectedTorrent?
@@ -163,16 +162,6 @@ struct TorrentFilesOverlay: View {
                             .font(.system(size: 12))
                             .foregroundStyle(Theme.textSecondary)
                     }
-
-                    if release.voices.count >= 3, let switchSingle = onSwitchToSingleVoice {
-                        Button("·  Только 1 озвучка") {
-                            onClose()
-                            switchSingle()
-                        }
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(Theme.sky)
-                        .buttonStyle(.plain)
-                    }
                 }
             }
 
@@ -288,6 +277,7 @@ struct TorrentFilesOverlay: View {
                             file: file,
                             displayTitle: cleanDisplayName(for: file),
                             isChecked: selectedIndices.contains(file.index),
+                            isLastUsed: store.isLastUsedFile(file, in: release, for: mediaItem),
                             onToggle: {
                                 if selectedIndices.contains(file.index) {
                                     selectedIndices.remove(file.index)
@@ -306,7 +296,9 @@ struct TorrentFilesOverlay: View {
                                         fileIndexZeroBased: file.index,
                                         preferredFileName: file.fileName,
                                         displayTitle: title,
-                                        selectionLabel: file.episodeBadge ?? cleanDisplayName(for: file)
+                                        selectionLabel: file.episodeBadge ?? cleanDisplayName(for: file),
+                                        seasonNumber: file.seasonNumber ?? selectedFileSeason ?? preselectedSeason ?? release.seasons.first,
+                                        episodeNumber: file.episodeNumber
                                     )
                                 }
                             },
@@ -358,7 +350,9 @@ struct TorrentFilesOverlay: View {
                                 fileIndexZeroBased: only.index,
                                 preferredFileName: only.fileName,
                                 displayTitle: title,
-                                selectionLabel: only.episodeBadge ?? cleanDisplayName(for: only)
+                                selectionLabel: only.episodeBadge ?? cleanDisplayName(for: only),
+                                seasonNumber: only.seasonNumber ?? selectedFileSeason ?? preselectedSeason ?? release.seasons.first,
+                                episodeNumber: only.episodeNumber
                             )
                         } else {
                             await store.playPlaylistOnline(release: release, mediaItem: mediaItem)
@@ -504,9 +498,15 @@ struct TorrentFilesOverlay: View {
 
             // Auto-load TMDB episode names for the primary season(s) inside this torrent
             let detectedSeasons = Array(Set(result.files.compactMap(\.seasonNumber))).sorted()
+            let lastActSeason = store.isLastUsedRelease(release, for: mediaItem)
+                ? store.lastActivity(for: mediaItem)?.seasonNumber
+                : nil
             if let pre = preselectedSeason, pre > 0, detectedSeasons.contains(pre) {
                 selectedFileSeason = pre
                 Task { await ensureSeasonEpisodesLoaded(pre) }
+            } else if let lastS = lastActSeason, detectedSeasons.contains(lastS) {
+                selectedFileSeason = lastS
+                Task { await ensureSeasonEpisodesLoaded(lastS) }
             } else if detectedSeasons.count == 1, let onlySeason = detectedSeasons.first {
                 Task { await ensureSeasonEpisodesLoaded(onlySeason) }
             } else if let first = detectedSeasons.first {
@@ -546,6 +546,7 @@ private struct CleanFileRow: View {
     let file: TorrentFileEntry
     let displayTitle: String
     let isChecked: Bool
+    let isLastUsed: Bool
     let onToggle: () -> Void
     let onPlayThis: () -> Void
     let onDownloadOnlyThis: () -> Void
@@ -572,10 +573,17 @@ private struct CleanFileRow: View {
             }
 
             VStack(alignment: .leading, spacing: 1.5) {
-                Text(displayTitle)
-                    .font(.system(size: 13.5, weight: isChecked ? .medium : .regular))
-                    .foregroundStyle(isChecked ? .white : Theme.textPrimary.opacity(0.85))
-                    .lineLimit(1)
+                HStack(spacing: 6) {
+                    if isLastUsed {
+                        Circle()
+                            .fill(Theme.mint)
+                            .frame(width: 7, height: 7)
+                    }
+                    Text(displayTitle)
+                        .font(.system(size: 13.5, weight: (isChecked || isLastUsed) ? .medium : .regular))
+                        .foregroundStyle((isChecked || isLastUsed) ? .white : Theme.textPrimary.opacity(0.85))
+                        .lineLimit(1)
+                }
 
                 if !file.folderPath.isEmpty {
                     Text(file.folderPath)

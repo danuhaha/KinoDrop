@@ -31,7 +31,6 @@ struct SearchView: View {
     @State private var rawMode = false
     @State private var rawReleases: [TorrentRelease] = []
     @State private var rawSeason: Int? = nil
-    @State private var rawSingleVoice: Bool = false
     @State private var rawInspectingRelease: TorrentRelease? = nil
     @State private var isLoadingRaw = false
     @State private var rawError: String?
@@ -80,7 +79,6 @@ struct SearchView: View {
                                 isLoading: isLoadingRaw,
                                 errorMessage: rawError,
                                 selectedSeason: $rawSeason,
-                                singleVoiceOnly: $rawSingleVoice,
                                 onInspectRelease: { rel in
                                     withAnimation(.spring(response: 0.25, dampingFraction: 0.9)) {
                                         rawInspectingRelease = rel
@@ -109,7 +107,6 @@ struct SearchView: View {
                 TorrentFilesOverlay(
                     release: rel,
                     mediaItem: nil,
-                    onSwitchToSingleVoice: { rawSingleVoice = true },
                     onClose: {
                         withAnimation(.easeOut(duration: 0.18)) {
                             rawInspectingRelease = nil
@@ -274,19 +271,46 @@ struct SearchView: View {
                 }
             }
 
-            let recentDownloads = uniqueHistoryMediaItems(limit: 12)
-            if !recentDownloads.isEmpty {
+            if !store.recentMedia.isEmpty {
                 VStack(alignment: .leading, spacing: 14) {
-                    Text("Недавно скачивали")
-                        .font(.system(size: 18, weight: .bold))
-                        .foregroundStyle(Theme.textPrimary)
+                    HStack {
+                        Text("Недавно искали")
+                            .font(.system(size: 18, weight: .bold))
+                            .foregroundStyle(Theme.textPrimary)
+
+                        Spacer()
+
+                        Button {
+                            withAnimation(.easeInOut(duration: 0.2)) {
+                                store.clearRecentMedia()
+                            }
+                        } label: {
+                            HStack(spacing: 5) {
+                                Image(systemName: "trash")
+                                    .font(.system(size: 11))
+                                Text("Очистить")
+                                    .font(.system(size: 12.5, weight: .medium))
+                            }
+                            .foregroundStyle(Theme.textSecondary)
+                            .padding(.horizontal, 11)
+                            .padding(.vertical, 5.5)
+                            .liquidGlassCapsule(interactive: true, clear: true)
+                        }
+                        .buttonStyle(.plain)
+                    }
 
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 18) {
-                            ForEach(recentDownloads) { item in
-                                PosterCardView(item: item) {
-                                    onSelectMedia(item)
-                                }
+                            ForEach(store.recentMedia.prefix(12)) { item in
+                                RecentPosterCard(
+                                    item: item,
+                                    onSelect: { onSelectMedia(item) },
+                                    onRemove: {
+                                        withAnimation(.easeInOut(duration: 0.2)) {
+                                            store.removeRecentMedia(item)
+                                        }
+                                    }
+                                )
                                 .frame(width: 162)
                             }
                         }
@@ -336,6 +360,7 @@ struct SearchView: View {
                 LazyVGrid(columns: gridColumns, spacing: 26) {
                     ForEach(results) { item in
                         PosterCardView(item: item) {
+                            store.addRecentMedia(item)
                             onSelectMedia(item)
                         }
                     }
@@ -396,16 +421,38 @@ struct SearchView: View {
         }
         isLoadingRaw = false
     }
+}
 
-    private func uniqueHistoryMediaItems(limit: Int) -> [MediaItem] {
-        var seen = Set<String>()
-        var out: [MediaItem] = []
-        for entry in store.history {
-            if let m = entry.mediaItem, seen.insert(m.uniqueKey).inserted {
-                out.append(m)
-                if out.count >= limit { break }
+private struct RecentPosterCard: View {
+    let item: MediaItem
+    let onSelect: () -> Void
+    let onRemove: () -> Void
+
+    @State private var isHovered = false
+
+    var body: some View {
+        PosterCardView(item: item, onSelect: onSelect)
+            .overlay(alignment: .topTrailing) {
+                if isHovered {
+                    Button(action: onRemove) {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundStyle(.white)
+                            .frame(width: 24, height: 24)
+                            .background(Circle().fill(Color.black.opacity(0.68)))
+                            .overlay(Circle().strokeBorder(Color.white.opacity(0.22), lineWidth: 0.75))
+                    }
+                    .buttonStyle(.plain)
+                    .padding(8)
+                    .help("Убрать из недавних")
+                    .transition(.opacity)
+                }
             }
-        }
-        return out
+            .contextMenu {
+                Button(role: .destructive, action: onRemove) {
+                    Label("Убрать из недавних", systemImage: "trash")
+                }
+            }
+            .onHover { isHovered = $0 }
     }
 }

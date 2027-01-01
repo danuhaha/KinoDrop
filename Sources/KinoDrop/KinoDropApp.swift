@@ -60,11 +60,6 @@ struct KinoDropApp: App {
                 }
                 .keyboardShortcut("2", modifiers: .command)
 
-                Button("История") {
-                    activeTab = .history
-                }
-                .keyboardShortcut("3", modifiers: .command)
-
                 Divider()
 
                 Button("Настройки") {
