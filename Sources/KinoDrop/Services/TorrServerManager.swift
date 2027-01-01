@@ -8,6 +8,7 @@ enum TorrServerError: LocalizedError {
     case startFailed(String)
     case unreachable(String)
     case missingMagnet
+    case noSeeders
     case playerNotFound(String)
 
     var errorDescription: String? {
@@ -22,6 +23,8 @@ enum TorrServerError: LocalizedError {
             return "TorrServer не отвечает: \(msg)"
         case .missingMagnet:
             return "У этой раздачи нет magnet-ссылки для стриминга."
+        case .noSeeders:
+            return "Сиды этой раздачи не отвечают. Выберите другую раздачу (лучше Rutor или с большим числом сидов)."
         case .playerNotFound(let msg):
             return "Не удалось открыть видеоплеер: \(msg)"
         }
@@ -40,11 +43,21 @@ struct TorrServerTorrentStatus: Decodable {
     let stat: Int?
     let statString: String?
     let fileStats: [TorrServerFileStat]?
+    let totalPeers: Int?
+    let activePeers: Int?
+    let connectedSeeders: Int?
+    let preloadedBytes: Int64?
+    let downloadSpeed: Double?
 
     enum CodingKeys: String, CodingKey {
         case hash, title, stat
         case statString = "stat_string"
         case fileStats = "file_stats"
+        case totalPeers = "total_peers"
+        case activePeers = "active_peers"
+        case connectedSeeders = "connected_seeders"
+        case preloadedBytes = "preloaded_bytes"
+        case downloadSpeed = "download_speed"
     }
 }
 
@@ -386,7 +399,7 @@ final class TorrServerManager: ObservableObject {
         var resolvedIndexOneBased: Int = (fileIndexZeroBased ?? 0) + 1
         var resolvedFileName: String = preferredFileName ?? "video.mkv"
 
-        if let addResp = try? await postTorrentAction(
+        let addResp = try await postTorrentAction(
             baseURL: baseURL,
             payload: [
                 "action": "add",
@@ -396,45 +409,106 @@ final class TorrServerManager: ObservableObject {
                 "save_to_db": false
             ],
             settings: settings
-        ) {
-            if let h = addResp.hash, !h.isEmpty {
-                resolvedHash = h
-            }
+        )
 
-            // Poll briefly for file_stats if we need exact TorrServer 1-based id
-            var stats = addResp.fileStats ?? []
-            if stats.isEmpty, let h = resolvedHash {
-                for _ in 0..<8 {
-                    try? await Task.sleep(nanoseconds: 350_000_000)
-                    if let got = try? await postTorrentAction(baseURL: baseURL, payload: ["action": "get", "hash": h], settings: settings),
-                       let fs = got.fileStats, !fs.isEmpty {
+        if let h = addResp.hash, !h.isEmpty {
+            resolvedHash = h
+        }
+
+        // 1. Wait for torrent metadata with live peer status
+        var stats = addResp.fileStats ?? []
+        if stats.isEmpty, let h = resolvedHash {
+            onStatus?("Загружаем метаданные…")
+            for _ in 0..<20 {
+                try? await Task.sleep(nanoseconds: 500_000_000)
+                if let got = try? await postTorrentAction(baseURL: baseURL, payload: ["action": "get", "hash": h], settings: settings) {
+                    if let fs = got.fileStats, !fs.isEmpty {
                         stats = fs
                         break
                     }
+                    let peers = got.totalPeers ?? 0
+                    if peers > 0 {
+                        onStatus?("Ищем сидов… (\(peers) пиров)")
+                    }
+                }
+            }
+        }
+
+        if stats.isEmpty {
+            if let h = resolvedHash {
+                _ = try? await postTorrentAction(baseURL: baseURL, payload: ["action": "drop", "hash": h], settings: settings)
+            }
+            throw TorrServerError.noSeeders
+        }
+
+        // Match by exact filename first, then by largest video file if no specific episode was requested
+        if let wantedName = preferredFileName?.lowercased(),
+           let match = stats.first(where: { ($0.path as NSString).lastPathComponent.lowercased() == wantedName }) {
+            resolvedIndexOneBased = match.id
+            resolvedFileName = (match.path as NSString).lastPathComponent
+        } else if let idx0 = fileIndexZeroBased {
+            if let exact = stats.first(where: { $0.id == idx0 + 1 }) {
+                resolvedIndexOneBased = exact.id
+                resolvedFileName = (exact.path as NSString).lastPathComponent
+            }
+        } else {
+            let videoExts: Set<String> = ["mkv", "mp4", "avi", "mov", "m4v", "ts", "webm"]
+            let videos = stats.filter { videoExts.contains(($0.path as NSString).pathExtension.lowercased()) }
+            if let best = (videos.isEmpty ? stats : videos).max(by: { $0.length < $1.length }) {
+                resolvedIndexOneBased = best.id
+                resolvedFileName = (best.path as NSString).lastPathComponent
+            }
+        }
+
+        // 2. Short preload warm-up & live seeder verification before launching external player
+        if let h = resolvedHash {
+            onStatus?("Буферизация…")
+            var preComps = URLComponents(string: "\(baseURL)/stream")
+            preComps?.queryItems = [
+                URLQueryItem(name: "link", value: h),
+                URLQueryItem(name: "index", value: "\(resolvedIndexOneBased)"),
+                URLQueryItem(name: "preload", value: nil)
+            ]
+            let preloadTask: Task<Void, Never>? = preComps?.url.map { preloadURL in
+                Task { [weak self] in
+                    guard let self else { return }
+                    var req = URLRequest(url: preloadURL)
+                    req.timeoutInterval = 12
+                    self.applyAuth(to: &req, settings: settings)
+                    _ = try? await self.session.data(for: req)
                 }
             }
 
-            if !stats.isEmpty {
-                // Match by exact filename first, then by largest video file if no specific episode was requested
-                if let wantedName = preferredFileName?.lowercased(),
-                   let match = stats.first(where: { ($0.path as NSString).lastPathComponent.lowercased() == wantedName }) {
-                    resolvedIndexOneBased = match.id
-                    resolvedFileName = (match.path as NSString).lastPathComponent
-                } else if let idx0 = fileIndexZeroBased {
-                    // Check if 1-based id exists
-                    if let exact = stats.first(where: { $0.id == idx0 + 1 }) {
-                        resolvedIndexOneBased = exact.id
-                        resolvedFileName = (exact.path as NSString).lastPathComponent
-                    }
-                } else {
-                    // Pick largest video file (for movies or quick play)
-                    let videoExts: Set<String> = ["mkv", "mp4", "avi", "mov", "m4v", "ts", "webm"]
-                    let videos = stats.filter { videoExts.contains(($0.path as NSString).pathExtension.lowercased()) }
-                    if let best = (videos.isEmpty ? stats : videos).max(by: { $0.length < $1.length }) {
-                        resolvedIndexOneBased = best.id
-                        resolvedFileName = (best.path as NSString).lastPathComponent
+            var hasData = false
+            for _ in 0..<14 {
+                try? await Task.sleep(nanoseconds: 550_000_000)
+                if let got = try? await postTorrentAction(baseURL: baseURL, payload: ["action": "get", "hash": h], settings: settings) {
+                    let bytes = got.preloadedBytes ?? 0
+                    let speed = got.downloadSpeed ?? 0
+                    let seeders = got.connectedSeeders ?? 0
+                    let peers = got.totalPeers ?? 0
+
+                    if bytes >= 256 * 1024 || speed > 50_000 {
+                        let mbps = (speed * 8.0) / 1_000_000.0
+                        if mbps >= 0.5 {
+                            onStatus?(String(format: "Открываем плеер · %.0f Мбит/с", mbps))
+                        } else {
+                            onStatus?("Открываем плеер…")
+                        }
+                        hasData = true
+                        break
+                    } else if seeders > 0 {
+                        onStatus?("Буферизация… (\(seeders) сид.)")
+                    } else if peers > 0 {
+                        onStatus?("Ждём ответа сидов… (\(peers) пиров)")
                     }
                 }
+            }
+            preloadTask?.cancel()
+
+            if !hasData {
+                _ = try? await postTorrentAction(baseURL: baseURL, payload: ["action": "drop", "hash": h], settings: settings)
+                throw TorrServerError.noSeeders
             }
         }
 

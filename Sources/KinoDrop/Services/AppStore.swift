@@ -26,6 +26,8 @@ final class AppStore: ObservableObject {
         didSet { save(savedFilters, to: savedFiltersURL) }
     }
     @Published var toast: ToastMessage?
+    @Published var streamingStatus: String?
+    @Published var activeStreamingKey: String?
 
     let tmdb = TMDBService()
     let parser = JacRedService()
@@ -60,7 +62,8 @@ final class AppStore: ObservableObject {
             toast = ToastMessage(text: text, systemImage: icon, isError: isError)
         }
         toastTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 2_800_000_000)
+            let durationNs: UInt64 = isError ? 4_500_000_000 : 2_800_000_000
+            try? await Task.sleep(nanoseconds: durationNs)
             guard !Task.isCancelled else { return }
             withAnimation(.easeOut(duration: 0.25)) {
                 self?.toast = nil
@@ -185,6 +188,10 @@ final class AppStore: ObservableObject {
         )
     }
 
+    static func streamingKey(releaseId: String, fileIndex: Int?) -> String {
+        "\(releaseId)#\(fileIndex.map(String.init) ?? "main")"
+    }
+
     func playOnline(
         release: TorrentRelease,
         mediaItem: MediaItem?,
@@ -195,7 +202,15 @@ final class AppStore: ObservableObject {
         seasonNumber: Int? = nil,
         episodeNumber: Int? = nil
     ) async {
-        showToast("Запускаем стрим...", icon: "play.circle.fill")
+        guard activeStreamingKey == nil else { return }
+        activeStreamingKey = Self.streamingKey(releaseId: release.id, fileIndex: fileIndexZeroBased)
+        streamingStatus = "Подключаемся к TorrServer…"
+        toast = nil
+        defer {
+            activeStreamingKey = nil
+            streamingStatus = nil
+        }
+
         do {
             try await torrServer.streamInPlayer(
                 release: release,
@@ -205,7 +220,9 @@ final class AppStore: ObservableObject {
                 displayTitle: displayTitle,
                 settings: settings,
                 onStatus: { [weak self] status in
-                    self?.showToast(status, icon: "play.circle.fill")
+                    withAnimation(.easeInOut(duration: 0.18)) {
+                        self?.streamingStatus = status
+                    }
                 }
             )
             let epLabel = (selectionLabel == "Онлайн") ? nil : selectionLabel
@@ -227,14 +244,24 @@ final class AppStore: ObservableObject {
     }
 
     func playPlaylistOnline(release: TorrentRelease, mediaItem: MediaItem?) async {
-        showToast("Запускаем плейлист...", icon: "play.circle.fill")
+        guard activeStreamingKey == nil else { return }
+        activeStreamingKey = "\(release.id)#playlist"
+        streamingStatus = "Готовим плейлист…"
+        toast = nil
+        defer {
+            activeStreamingKey = nil
+            streamingStatus = nil
+        }
+
         do {
             try await torrServer.streamPlaylistInPlayer(
                 release: release,
                 mediaItem: mediaItem,
                 settings: settings,
                 onStatus: { [weak self] status in
-                    self?.showToast(status, icon: "play.circle.fill")
+                    withAnimation(.easeInOut(duration: 0.18)) {
+                        self?.streamingStatus = status
+                    }
                 }
             )
             recordActivity(mediaItem: mediaItem, release: release)

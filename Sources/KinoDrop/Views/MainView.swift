@@ -40,10 +40,25 @@ struct MainView: View {
                 .padding(.horizontal, 20)
                 .animation(.spring(response: 0.36, dampingFraction: 0.86), value: selectedMedia != nil)
 
-            // Floating Liquid Glass Toast at bottom
+            // Floating Liquid Glass Streaming Progress / Toast at bottom
             VStack {
                 Spacer()
-                if let toast = store.toast {
+                if let status = store.streamingStatus {
+                    HStack(spacing: 10) {
+                        ProgressView()
+                            .controlSize(.small)
+                            .tint(.white)
+                        Text(status)
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(.white)
+                    }
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 10)
+                    .liquidGlassCapsule()
+                    .shadow(color: .black.opacity(0.38), radius: 18, y: 8)
+                    .padding(.bottom, 24)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                } else if let toast = store.toast {
                     HStack(spacing: 9) {
                         Image(systemName: toast.systemImage)
                             .font(.system(size: 13.5, weight: .semibold))

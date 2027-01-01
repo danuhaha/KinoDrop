@@ -325,10 +325,32 @@ final class JacRedService {
             }
     }
 
+    /// Private/passkey-only trackers whose magnets cannot download via DHT/TorrServer without an account.
+    private static let closedTrackers: Set<String> = [
+        "toloka", "hurtom", "mazepa", "lostfilm", "baibako", "newstudio",
+        "tapochek", "hdclub", "bluebird", "teamhd", "ultrahdclub", "uniongang", "rustorka"
+    ]
+
+    private static let closedTrackerHosts: [String] = [
+        "toloka.to", "toloka.tv", "hurtom.com", "mazepa.to",
+        "tapochek.net", "lostfilm.", "baibako.tv", "bluebird-hd.org",
+        "teamhd.org", "ultrahdclub.org"
+    ]
+
+    private func isClosedTrackerOnly(_ item: TorrentRelease) -> Bool {
+        if !item.trackers.isEmpty {
+            return item.trackers.allSatisfy { Self.closedTrackers.contains($0) }
+        }
+        let target = (item.magnetUri ?? item.torrentLink ?? "").lowercased()
+        guard !target.isEmpty else { return false }
+        return Self.closedTrackerHosts.contains { target.contains($0) }
+    }
+
     private func deduplicate(_ items: [TorrentRelease]) -> [TorrentRelease] {
         var seen = Set<String>()
         var output: [TorrentRelease] = []
         for item in items {
+            if isClosedTrackerOnly(item) { continue }
             let key = item.magnetUri?.lowercased() ?? item.id
             if seen.insert(key).inserted {
                 output.append(item)
