@@ -530,8 +530,6 @@ struct TorrentPickerView: View {
                             isExpanded: expandedTracksIDs.contains(release.id),
                             isLastUsed: isLast,
                             lastEpisodeLabel: isLast ? lastAct?.episodeLabel : nil,
-                            isLoading: store.activeStreamingKey == AppStore.streamingKey(releaseId: release.id, fileIndex: nil),
-                            isAnyLoading: store.activeStreamingKey != nil,
                             onInspectFiles: {
                                 onInspectRelease(release)
                             },
@@ -636,8 +634,6 @@ private struct CompactReleaseRow: View {
     let isExpanded: Bool
     let isLastUsed: Bool
     let lastEpisodeLabel: String?
-    let isLoading: Bool
-    let isAnyLoading: Bool
     let onInspectFiles: () -> Void
     let onPlayOnline: () -> Void
     let onToggleTracks: () -> Void
@@ -783,15 +779,9 @@ private struct CompactReleaseRow: View {
                     } else {
                         Button(action: onPlayOnline) {
                             HStack(spacing: 5) {
-                                if isLoading {
-                                    ProgressView()
-                                        .controlSize(.mini)
-                                        .tint(Color.black.opacity(0.9))
-                                } else {
-                                    Image(systemName: "play.fill")
-                                        .font(.system(size: 10.5))
-                                }
-                                Text(isLoading ? "Запуск…" : "Смотреть")
+                                Image(systemName: "play.fill")
+                                    .font(.system(size: 10.5))
+                                Text("Смотреть")
                                     .font(.system(size: 12.5, weight: .semibold))
                             }
                             .foregroundStyle(Color.black.opacity(0.92))
@@ -800,7 +790,7 @@ private struct CompactReleaseRow: View {
                             .background(Capsule().fill(release.hasDownloadTarget ? Color.white : Color.white.opacity(0.25)))
                         }
                         .buttonStyle(.plain)
-                        .disabled(!release.hasDownloadTarget || isAnyLoading)
+                        .disabled(!release.hasDownloadTarget)
                         .help("Смотреть онлайн в плеере")
 
                         Button(action: onDownload) {

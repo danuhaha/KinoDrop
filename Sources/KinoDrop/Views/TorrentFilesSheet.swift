@@ -274,16 +274,11 @@ struct TorrentFilesOverlay: View {
             ScrollView {
                 LazyVStack(spacing: 2) {
                     ForEach(filteredFiles) { file in
-                        let rowKey = AppStore.streamingKey(releaseId: release.id, fileIndex: file.index)
-                        let isRowLoading = (store.activeStreamingKey == rowKey)
                         CleanFileRow(
                             file: file,
                             displayTitle: cleanDisplayName(for: file),
                             isChecked: selectedIndices.contains(file.index),
                             isLastUsed: store.isLastUsedFile(file, in: release, for: mediaItem),
-                            isLoading: isRowLoading,
-                            loadingStatus: isRowLoading ? store.streamingStatus : nil,
-                            isAnyLoading: store.activeStreamingKey != nil,
                             onToggle: {
                                 if selectedIndices.contains(file.index) {
                                     selectedIndices.remove(file.index)
@@ -326,27 +321,7 @@ struct TorrentFilesOverlay: View {
 
     private var footer: some View {
         HStack(spacing: 10) {
-            if let status = store.streamingStatus {
-                HStack(spacing: 8) {
-                    ProgressView()
-                        .controlSize(.small)
-                        .tint(.white)
-                    Text(status)
-                        .font(.system(size: 12.5, weight: .medium))
-                        .foregroundStyle(Theme.mint)
-                        .lineLimit(1)
-                }
-            } else if let toast = store.toast, toast.isError {
-                HStack(spacing: 6) {
-                    Image(systemName: toast.systemImage)
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundStyle(Theme.coral)
-                    Text(toast.text)
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(Theme.coral)
-                        .lineLimit(2)
-                }
-            } else if let torrent = inspected {
+            if let torrent = inspected {
                 Text(selectedIndices.isEmpty
                      ? "Нажмите ▶ для просмотра или выберите серии"
                      : "\(selectedIndices.count) из \(torrent.files.count)  ·  \(TorrentParser.formatBytes(selectedBytes))")
@@ -573,9 +548,6 @@ private struct CleanFileRow: View {
     let displayTitle: String
     let isChecked: Bool
     let isLastUsed: Bool
-    let isLoading: Bool
-    let loadingStatus: String?
-    let isAnyLoading: Bool
     let onToggle: () -> Void
     let onPlayThis: () -> Void
     let onDownloadOnlyThis: () -> Void
@@ -594,7 +566,7 @@ private struct CleanFileRow: View {
                     .foregroundStyle(.white.opacity(0.9))
                     .padding(.horizontal, 7)
                     .padding(.vertical, 2.5)
-                    .background(RoundedRectangle(cornerRadius: 6).fill(Color.white.opacity(isLoading ? 0.22 : 0.10)))
+                    .background(RoundedRectangle(cornerRadius: 6).fill(Color.white.opacity(0.10)))
             } else {
                 Image(systemName: file.kind.systemImage)
                     .font(.system(size: 12))
@@ -609,17 +581,12 @@ private struct CleanFileRow: View {
                             .frame(width: 7, height: 7)
                     }
                     Text(displayTitle)
-                        .font(.system(size: 13.5, weight: (isChecked || isLastUsed || isLoading) ? .medium : .regular))
-                        .foregroundStyle((isChecked || isLastUsed || isLoading) ? .white : Theme.textPrimary.opacity(0.85))
+                        .font(.system(size: 13.5, weight: (isChecked || isLastUsed) ? .medium : .regular))
+                        .foregroundStyle((isChecked || isLastUsed) ? .white : Theme.textPrimary.opacity(0.85))
                         .lineLimit(1)
                 }
 
-                if let status = loadingStatus {
-                    Text(status)
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(Theme.mint)
-                        .lineLimit(1)
-                } else if !file.folderPath.isEmpty {
+                if !file.folderPath.isEmpty {
                     Text(file.folderPath)
                         .font(.system(size: 11))
                         .foregroundStyle(Theme.textMuted)
@@ -634,21 +601,15 @@ private struct CleanFileRow: View {
                 .foregroundStyle(Theme.textSecondary)
                 .monospacedDigit()
 
-            if isLoading {
-                ProgressView()
-                    .controlSize(.small)
-                    .tint(.white)
-                    .frame(width: 20, height: 20)
-            } else if hovered {
+            if hovered {
                 HStack(spacing: 8) {
                     if file.kind == .video {
                         Button(action: onPlayThis) {
                             Image(systemName: "play.circle.fill")
                                 .font(.system(size: 18))
-                                .foregroundStyle(isAnyLoading ? Color.white.opacity(0.35) : .white)
+                                .foregroundStyle(.white)
                         }
                         .buttonStyle(.plain)
-                        .disabled(isAnyLoading)
                         .help("Смотреть онлайн в плеере")
                     }
 
@@ -668,11 +629,7 @@ private struct CleanFileRow: View {
         .padding(.vertical, 9)
         .background(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(isLoading ? Theme.mint.opacity(0.12) : (isChecked ? Color.white.opacity(0.08) : (hovered ? Color.white.opacity(0.045) : Color.clear)))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(isLoading ? Theme.mint.opacity(0.45) : Color.clear, lineWidth: 0.75)
+                .fill(isChecked ? Color.white.opacity(0.08) : (hovered ? Color.white.opacity(0.045) : Color.clear))
         )
         .contentShape(Rectangle())
         .onTapGesture(perform: onToggle)
