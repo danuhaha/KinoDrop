@@ -9,9 +9,10 @@ struct BookmarksView: View {
     ]
 
     var body: some View {
+        let lang = store.settings.language
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
-                Text("Закладки")
+                Text(L10n.t("Закладки", "Bookmarks", lang: lang))
                     .font(.system(size: 30, weight: .bold))
                     .foregroundStyle(.white)
 
@@ -20,10 +21,10 @@ struct BookmarksView: View {
                         Image(systemName: "bookmark")
                             .font(.system(size: 34, weight: .light))
                             .foregroundStyle(Theme.textMuted)
-                        Text("Закладок пока нет")
+                        Text(L10n.t("Закладок пока нет", "No bookmarks yet", lang: lang))
                             .font(.system(size: 16, weight: .semibold))
                             .foregroundStyle(Theme.textPrimary)
-                        Text("Нажмите на значок закладки на карточке любого фильма или сериала.")
+                        Text(L10n.t("Нажмите на значок закладки на карточке любого фильма или сериала.", "Click the bookmark button on any movie or series card.", lang: lang))
                             .font(.system(size: 13))
                             .foregroundStyle(Theme.textSecondary)
                     }

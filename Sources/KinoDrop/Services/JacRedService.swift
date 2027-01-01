@@ -10,15 +10,15 @@ enum ParserError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .missingURL:
-            return "Не указан адрес парсера в настройках."
+            return L10n.t("Не указан адрес парсера в настройках.", "Parser URL is not configured in Settings.")
         case .invalidURL:
-            return "Некорректный URL парсера."
+            return L10n.t("Некорректный URL парсера.", "Invalid parser URL.")
         case .httpError(let code, let host):
-            return "Парсер \(host) ответил ошибкой HTTP \(code)."
+            return L10n.t("Парсер \(host) ответил ошибкой HTTP \(code).", "Parser \(host) returned HTTP \(code).")
         case .networkError(let msg):
-            return "Ошибка подключения к парсеру: \(msg)"
+            return L10n.t("Ошибка подключения к парсеру: \(msg)", "Failed to connect to parser: \(msg)")
         case .emptyResponse:
-            return "Парсер вернул пустой или нераспознанный ответ."
+            return L10n.t("Парсер вернул пустой или нераспознанный ответ.", "Parser returned an empty or unrecognized response.")
         }
     }
 }
@@ -168,7 +168,7 @@ final class JacRedService {
                 isAnime: false,
                 genres: []
             )
-            return .success("Подключено к \(base) — найдено \(sample.count) раздач")
+            return .success(L10n.t("Подключено к \(base) — найдено \(sample.count) раздач", "Connected to \(base) — found \(sample.count) releases", lang: settings.language))
         } catch {
             return .failure(error)
         }

@@ -58,7 +58,9 @@ struct PosterCardView: View {
                                         .liquidGlassCircle(interactive: true, clear: true)
                                 }
                                 .buttonStyle(.plain)
-                                .help(store.isBookmarked(item) ? "Убрать из закладок" : "В закладки")
+                                .help(store.isBookmarked(item)
+                                      ? L10n.t("Убрать из закладок", "Remove bookmark", lang: store.settings.language)
+                                      : L10n.t("В закладки", "Add to bookmarks", lang: store.settings.language))
                                 .transition(.opacity)
                             }
                         }
@@ -84,7 +86,7 @@ struct PosterCardView: View {
                         if item.year != nil {
                             Text("·")
                         }
-                        Text(item.kind.localizedLabel)
+                        Text(item.kind.localizedLabel(for: store.settings.language))
                     }
                     .font(.system(size: 11.5, weight: .regular))
                     .foregroundStyle(Theme.textMuted)

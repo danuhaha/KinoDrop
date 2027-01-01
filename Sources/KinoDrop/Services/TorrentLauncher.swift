@@ -10,13 +10,13 @@ enum TorrentLaunchError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .noLinkAvailable:
-            return "У этой раздачи нет magnet-ссылки или .torrent файла."
+            return L10n.t("У этой раздачи нет magnet-ссылки или .torrent файла.", "This release has no magnet link or .torrent file.")
         case .invalidMagnet:
-            return "Некорректная magnet-ссылка."
+            return L10n.t("Некорректная magnet-ссылка.", "Invalid magnet link.")
         case .downloadFailed(let msg):
-            return "Не удалось скачать .torrent файл: \(msg)"
+            return L10n.t("Не удалось скачать .torrent файл: \(msg)", "Failed to download .torrent file: \(msg)")
         case .openFailed(let msg):
-            return "Не удалось передать раздачу в торрент-клиент: \(msg)"
+            return L10n.t("Не удалось передать раздачу в торрент-клиент: \(msg)", "Failed to hand off release to torrent client: \(msg)")
         }
     }
 }
@@ -31,7 +31,7 @@ final class TorrentLauncher {
                 throw TorrentLaunchError.invalidMagnet
             }
             try await openWithTorrentClient(url: url, settings: settings)
-            return "Отправлено в торрент-клиент"
+            return L10n.t("Отправлено в торрент-клиент", "Sent to torrent client", lang: settings.language)
         }
 
         if let linkStr = release.torrentLink, !linkStr.isEmpty {
@@ -40,7 +40,7 @@ final class TorrentLauncher {
                     throw TorrentLaunchError.invalidMagnet
                 }
                 try await openWithTorrentClient(url: url, settings: settings)
-                return "Отправлено в торрент-клиент"
+                return L10n.t("Отправлено в торрент-клиент", "Sent to torrent client", lang: settings.language)
             }
 
             guard let remoteURL = URL(string: linkStr) else {
@@ -49,7 +49,7 @@ final class TorrentLauncher {
 
             let fileURL = try await downloadTorrentFile(from: remoteURL, suggestedTitle: release.title)
             try await openWithTorrentClient(url: fileURL, settings: settings)
-            return "Файл .torrent открыт в клиенте"
+            return L10n.t("Файл .torrent открыт в клиенте", ".torrent file opened in client", lang: settings.language)
         }
 
         throw TorrentLaunchError.noLinkAvailable
@@ -172,7 +172,7 @@ final class TorrentLauncher {
 
         let success = NSWorkspace.shared.open(url)
         if !success {
-            throw TorrentLaunchError.openFailed("macOS не нашёл клиент для открытия magnet-ссылок. Укажите приложение в Настройках.")
+            throw TorrentLaunchError.openFailed(L10n.t("macOS не нашёл клиент для открытия magnet-ссылок. Укажите приложение в Настройках.", "macOS could not find an app to open magnet links. Pick an app in Settings.", lang: settings.language))
         }
     }
 

@@ -5,9 +5,13 @@ enum MediaKind: String, Codable, CaseIterable, Hashable {
     case tv
 
     var localizedLabel: String {
+        localizedLabel(for: L10n.current)
+    }
+
+    func localizedLabel(for lang: AppLanguage) -> String {
         switch self {
-        case .movie: return "Фильм"
-        case .tv: return "Сериал"
+        case .movie: return L10n.t("Фильм", "Movie", lang: lang)
+        case .tv: return L10n.t("Сериал", "Series", lang: lang)
         }
     }
 
@@ -98,24 +102,28 @@ struct MediaDetail: Hashable {
     }
 
     var runtimeText: String? {
+        runtimeText(for: L10n.current)
+    }
+
+    func runtimeText(for lang: AppLanguage) -> String? {
         if item.kind == .movie, let r = runtime, r > 0 {
             let h = r / 60
             let m = r % 60
+            if lang == .en {
+                return h > 0 ? "\(h)h \(m)m" : "\(m)m"
+            }
             return h > 0 ? "\(h) ч \(m) мин" : "\(m) мин"
         }
         if item.kind == .tv, let s = numberOfSeasons, s > 0 {
-            let epText = numberOfEpisodes.map { " · \($0) сер." } ?? ""
-            return "\(s) \(Self.pluralSeasons(s))\(epText)"
+            let epText: String
+            if let ep = numberOfEpisodes {
+                epText = lang == .en ? " · \(ep) ep." : " · \(ep) сер."
+            } else {
+                epText = ""
+            }
+            return "\(s) \(L10n.pluralSeasons(s, lang: lang))\(epText)"
         }
         return nil
-    }
-
-    private static func pluralSeasons(_ n: Int) -> String {
-        let mod10 = n % 10
-        let mod100 = n % 100
-        if mod10 == 1 && mod100 != 11 { return "сезон" }
-        if (2...4).contains(mod10) && !(12...14).contains(mod100) { return "сезона" }
-        return "сезонов"
     }
 }
 

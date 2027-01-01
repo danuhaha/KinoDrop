@@ -10,9 +10,13 @@ enum TorrServerMode: String, Codable, CaseIterable, Hashable {
     case remote = "Свой сервер (LAN / Tailscale)"
 
     var shortTitle: String {
+        shortTitle(for: L10n.current)
+    }
+
+    func shortTitle(for lang: AppLanguage) -> String {
         switch self {
-        case .local: return "Встроенный"
-        case .remote: return "Свой сервер"
+        case .local: return L10n.t("Встроенный", "Built-in", lang: lang)
+        case .remote: return L10n.t("Свой сервер", "Remote server", lang: lang)
         }
     }
 }
@@ -45,13 +49,14 @@ struct AppSettings: Codable, Equatable {
 
     // Preferences
     var preferRussianTitles: Bool = true
+    var language: AppLanguage = .ru
 
     enum CodingKeys: String, CodingKey {
         case parserType, parserUrl, parserApiKey, secondaryParserUrl, secondaryParserApiKey, useSecondaryParser
         case tmdbApiKey, tmdbProxyApiUrl, tmdbProxyImageUrl, useTmdbProxy
         case preferredTorrentAppPath
         case torrServerMode, torrServerLocalPort, torrServerBindWifiIP, torrServerRemoteUrl, torrServerUsername, torrServerPassword, preferredPlayerAppPath
-        case preferRussianTitles
+        case preferRussianTitles, language
     }
 
     init() {}
@@ -79,6 +84,7 @@ struct AppSettings: Codable, Equatable {
         preferredPlayerAppPath = try c.decodeIfPresent(String.self, forKey: .preferredPlayerAppPath) ?? ""
 
         preferRussianTitles = try c.decodeIfPresent(Bool.self, forKey: .preferRussianTitles) ?? true
+        language = try c.decodeIfPresent(AppLanguage.self, forKey: .language) ?? .ru
     }
 }
 

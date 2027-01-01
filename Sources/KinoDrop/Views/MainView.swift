@@ -7,6 +7,14 @@ enum NavTab: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
+    func localizedTitle(_ lang: AppLanguage) -> String {
+        switch self {
+        case .search: return L10n.t("Поиск", "Search", lang: lang)
+        case .bookmarks: return L10n.t("Закладки", "Bookmarks", lang: lang)
+        case .settings: return L10n.t("Настройки", "Settings", lang: lang)
+        }
+    }
+
     var systemImage: String {
         switch self {
         case .search: return "magnifyingglass"
@@ -106,7 +114,7 @@ struct MainView: View {
                         HStack(spacing: 5) {
                             Image(systemName: "chevron.left")
                                 .font(.system(size: 12.5, weight: .semibold))
-                            Text("Назад")
+                            Text(L10n.t("Назад", "Back", lang: store.settings.language))
                                 .font(.system(size: 13, weight: .medium))
                         }
                         .foregroundStyle(.white)
@@ -141,7 +149,7 @@ struct MainView: View {
                         .liquidGlassCircle(interactive: true)
                 }
                 .buttonStyle(.plain)
-                .help("Настройки (⌘,)")
+                .help(L10n.t("Настройки (⌘,)", "Settings (⌘,)", lang: store.settings.language))
             }
         }
     }
@@ -160,7 +168,7 @@ struct MainView: View {
                         HStack(spacing: 6) {
                             Image(systemName: tab.systemImage)
                                 .font(.system(size: 12, weight: .semibold))
-                            Text(tab.rawValue)
+                            Text(tab.localizedTitle(store.settings.language))
                                 .font(.system(size: 13, weight: isSelected ? .semibold : .medium))
                         }
                         .foregroundStyle(isSelected ? .white : Theme.textSecondary)

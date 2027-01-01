@@ -14,19 +14,19 @@ enum TorrServerError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .missingRemoteURL:
-            return "Укажите адрес вашего TorrServer в Настройках или переключитесь на встроенный локальный сервер."
+            return L10n.t("Укажите адрес вашего TorrServer в Настройках или переключитесь на встроенный локальный сервер.", "Enter your TorrServer URL in Settings or switch to the built-in local server.")
         case .downloadFailed(let msg):
-            return "Не удалось скачать TorrServer: \(msg)"
+            return L10n.t("Не удалось скачать TorrServer: \(msg)", "Failed to download TorrServer: \(msg)")
         case .startFailed(let msg):
-            return "Не удалось запустить локальный TorrServer: \(msg)"
+            return L10n.t("Не удалось запустить локальный TorrServer: \(msg)", "Failed to start local TorrServer: \(msg)")
         case .unreachable(let msg):
-            return "TorrServer не отвечает: \(msg)"
+            return L10n.t("TorrServer не отвечает: \(msg)", "TorrServer is unreachable: \(msg)")
         case .missingMagnet:
-            return "У этой раздачи нет magnet-ссылки для стриминга."
+            return L10n.t("У этой раздачи нет magnet-ссылки для стриминга.", "This release has no magnet link for streaming.")
         case .noSeeders:
-            return "Сиды этой раздачи не отвечают. Выберите другую раздачу (лучше Rutor или с большим числом сидов)."
+            return L10n.t("Сиды этой раздачи не отвечают. Выберите другую раздачу (лучше Rutor или с большим числом сидов).", "Seeders are not responding for this release. Try another release with more seeders.")
         case .playerNotFound(let msg):
-            return "Не удалось открыть видеоплеер: \(msg)"
+            return L10n.t("Не удалось открыть видеоплеер: \(msg)", "Failed to open video player: \(msg)")
         }
     }
 }
@@ -67,7 +67,7 @@ final class TorrServerManager: ObservableObject {
     @Published var isDownloadingBinary: Bool = false
     @Published var downloadProgress: Double = 0
     @Published var serverVersion: String?
-    @Published var statusText: String = "Остановлен"
+    @Published var statusText: String = L10n.t("Остановлен", "Stopped")
     /// Kept true when user hands off a selective episode HTTP download to an external download manager (like FDM)
     /// so closing KinoDrop doesn't cut off the active download in FDM!
     var keepAliveForExternalDownloads: Bool = false
@@ -153,7 +153,7 @@ final class TorrServerManager: ObservableObject {
         if let ver = await ping(baseURL: baseURL, settings: settings) {
             isRunning = true
             serverVersion = ver
-            statusText = "Работает (\(ver))"
+            statusText = L10n.t("Работает (\(ver))", "Running (\(ver))", lang: settings.language)
             return baseURL
         }
 
@@ -164,12 +164,12 @@ final class TorrServerManager: ObservableObject {
 
         // 2. Local mode: download binary automatically if missing
         if !isBinaryInstalled {
-            onStatus?("Скачиваем TorrServer для Mac (~60 МБ)...")
+            onStatus?(L10n.t("Скачиваем TorrServer для Mac (~60 МБ)...", "Downloading TorrServer for Mac (~60 MB)...", lang: settings.language))
             try await downloadLatestBinary()
         }
 
         // 3. Start local TorrServer process
-        onStatus?("Запускаем встроенный TorrServer...")
+        onStatus?(L10n.t("Запускаем встроенный TorrServer...", "Starting built-in TorrServer...", lang: settings.language))
         try startLocalProcess(settings: settings)
 
         // 4. Wait up to 8 seconds for /echo
@@ -178,12 +178,12 @@ final class TorrServerManager: ObservableObject {
             if let ver = await ping(baseURL: baseURL, settings: settings) {
                 isRunning = true
                 serverVersion = ver
-                statusText = "Запущен (\(ver))"
+                statusText = L10n.t("Запущен (\(ver))", "Started (\(ver))", lang: settings.language)
                 return baseURL
             }
         }
 
-        throw TorrServerError.startFailed("Сервер не ответил на \(baseURL)/echo")
+        throw TorrServerError.startFailed(L10n.t("Сервер не ответил на \(baseURL)/echo", "Server did not respond at \(baseURL)/echo", lang: settings.language))
     }
 
     func ping(baseURL: String, settings: AppSettings) async -> String? {
@@ -207,7 +207,7 @@ final class TorrServerManager: ObservableObject {
         }
         process = nil
         isRunning = false
-        statusText = "Остановлен"
+        statusText = L10n.t("Остановлен", "Stopped")
     }
 
     /// Called when KinoDrop quits:
@@ -276,7 +276,7 @@ final class TorrServerManager: ObservableObject {
     func downloadLatestBinary() async throws {
         isDownloadingBinary = true
         downloadProgress = 0.05
-        statusText = "Загрузка TorrServer..."
+        statusText = L10n.t("Загрузка TorrServer...", "Downloading TorrServer...")
         defer { isDownloadingBinary = false }
 
         // Resolve latest release download URL from GitHub
@@ -330,7 +330,7 @@ final class TorrServerManager: ObservableObject {
         xattr.waitUntilExit()
 
         downloadProgress = 1.0
-        statusText = "Установлен"
+        statusText = L10n.t("Установлен", "Installed")
     }
 
     private func startLocalProcess(settings: AppSettings) throws {
@@ -358,7 +358,7 @@ final class TorrServerManager: ObservableObject {
         proc.terminationHandler = { [weak self] _ in
             Task { @MainActor in
                 self?.isRunning = false
-                self?.statusText = "Остановлен"
+                self?.statusText = L10n.t("Остановлен", "Stopped")
             }
         }
 
@@ -390,7 +390,7 @@ final class TorrServerManager: ObservableObject {
 
         let baseURL = try await ensureReady(settings: settings, onStatus: onStatus)
 
-        onStatus?("Подготавливаем поток...")
+        onStatus?(L10n.t("Подготавливаем поток…", "Preparing stream…", lang: settings.language))
         let poster = TMDBService.imageURL(path: mediaItem?.posterPath, size: "w342", settings: settings)?.absoluteString ?? ""
         let title = displayTitle ?? mediaItem?.title ?? release.title
 
@@ -418,7 +418,7 @@ final class TorrServerManager: ObservableObject {
         // 1. Wait for torrent metadata with live peer status
         var stats = addResp.fileStats ?? []
         if stats.isEmpty, let h = resolvedHash {
-            onStatus?("Загружаем метаданные…")
+            onStatus?(L10n.t("Загружаем метаданные…", "Loading metadata…", lang: settings.language))
             for _ in 0..<20 {
                 try? await Task.sleep(nanoseconds: 500_000_000)
                 if let got = try? await postTorrentAction(baseURL: baseURL, payload: ["action": "get", "hash": h], settings: settings) {
@@ -428,7 +428,7 @@ final class TorrServerManager: ObservableObject {
                     }
                     let peers = got.totalPeers ?? 0
                     if peers > 0 {
-                        onStatus?("Ищем сидов… (\(peers) пиров)")
+                        onStatus?(L10n.t("Ищем сидов… (\(peers) пиров)", "Finding seeders… (\(peers) peers)", lang: settings.language))
                     }
                 }
             }
@@ -462,7 +462,7 @@ final class TorrServerManager: ObservableObject {
 
         // 2. Short preload warm-up & live seeder verification before launching external player
         if let h = resolvedHash {
-            onStatus?("Буферизация…")
+            onStatus?(L10n.t("Буферизация…", "Buffering…", lang: settings.language))
             var preComps = URLComponents(string: "\(baseURL)/stream")
             preComps?.queryItems = [
                 URLQueryItem(name: "link", value: h),
@@ -491,16 +491,17 @@ final class TorrServerManager: ObservableObject {
                     if bytes >= 256 * 1024 || speed > 50_000 {
                         let mbps = (speed * 8.0) / 1_000_000.0
                         if mbps >= 0.5 {
-                            onStatus?(String(format: "Открываем плеер · %.0f Мбит/с", mbps))
+                            let fmt = L10n.t("Открываем плеер · %.0f Мбит/с", "Opening player · %.0f Mbps", lang: settings.language)
+                            onStatus?(String(format: fmt, mbps))
                         } else {
-                            onStatus?("Открываем плеер…")
+                            onStatus?(L10n.t("Открываем плеер…", "Opening player…", lang: settings.language))
                         }
                         hasData = true
                         break
                     } else if seeders > 0 {
-                        onStatus?("Буферизация… (\(seeders) сид.)")
+                        onStatus?(L10n.t("Буферизация… (\(seeders) сид.)", "Buffering… (\(seeders) seeders)", lang: settings.language))
                     } else if peers > 0 {
-                        onStatus?("Ждём ответа сидов… (\(peers) пиров)")
+                        onStatus?(L10n.t("Ждём ответа сидов… (\(peers) пиров)", "Waiting for seeders… (\(peers) peers)", lang: settings.language))
                     }
                 }
             }
@@ -547,7 +548,7 @@ final class TorrServerManager: ObservableObject {
         }
 
         let baseURL = try await ensureReady(settings: settings, onStatus: onStatus)
-        onStatus?("Получаем прямую ссылку на серию...")
+        onStatus?(L10n.t("Получаем прямую ссылку на серию...", "Getting direct episode link...", lang: settings.language))
 
         let poster = TMDBService.imageURL(path: mediaItem?.posterPath, size: "w342", settings: settings)?.absoluteString ?? ""
         let title = mediaItem?.title ?? release.title
@@ -662,7 +663,7 @@ final class TorrServerManager: ObservableObject {
         }
 
         guard !playerPath.isEmpty else {
-            throw TorrServerError.playerNotFound("На Mac не найден MKV-плеер. Установите бесплатный IINA (iina.io) или VLC и повторите.")
+            throw TorrServerError.playerNotFound(L10n.t("На Mac не найден MKV-плеер. Установите бесплатный IINA (iina.io) или VLC и повторите.", "No MKV video player found on Mac. Install free IINA (iina.io) or VLC and try again.", lang: settings.language))
         }
 
         // 1. IINA special integration: use iina-cli (sets clean media title!) or iina://weblink

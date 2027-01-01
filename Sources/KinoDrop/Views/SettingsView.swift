@@ -29,14 +29,38 @@ struct SettingsView: View {
         }
     }
 
+    private var lang: AppLanguage { store.settings.language }
+
     private var settingsBody: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
-                Text("Настройки")
+                Text(L10n.t("Настройки", "Settings", lang: lang))
                     .font(.system(size: 30, weight: .bold))
                     .foregroundStyle(.white)
 
-                // 0. VPN Guide button at the top
+                // Language selector card right at the top
+                HStack(spacing: 12) {
+                    Image(systemName: "globe")
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(Theme.textSecondary)
+                    Text(L10n.t("Язык интерфейса и каталога", "Language (UI & Catalog)", lang: lang))
+                        .font(.system(size: 14.5, weight: .semibold))
+                        .foregroundStyle(.white)
+                    Spacer()
+                    Picker("", selection: $store.settings.language) {
+                        ForEach(AppLanguage.allCases) { l in
+                            Text(l.displayName).tag(l)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .frame(width: 210)
+                }
+                .padding(.horizontal, 20)
+                .padding(.vertical, 15)
+                .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Theme.surface))
+                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Theme.border, lineWidth: 0.75))
+
+                // 0. VPN Guide button
                 Button {
                     withAnimation(.easeInOut(duration: 0.2)) {
                         showGuide = true
@@ -46,7 +70,7 @@ struct SettingsView: View {
                         Image(systemName: "network")
                             .font(.system(size: 14, weight: .medium))
                             .foregroundStyle(Theme.textSecondary)
-                        Text("Инструкция по VPN")
+                        Text(L10n.t("Инструкция по VPN", "VPN & Torrents Guide", lang: lang))
                             .font(.system(size: 15, weight: .semibold))
                             .foregroundStyle(.white)
                         Spacer()
@@ -85,16 +109,16 @@ struct SettingsView: View {
     // MARK: - Cards
 
     private var onlineStreamingCard: some View {
-        settingsCard(title: "Онлайн-просмотр", icon: "play.tv") {
+        settingsCard(title: L10n.t("Онлайн-просмотр", "Online Streaming", lang: lang), icon: "play.tv") {
             VStack(alignment: .leading, spacing: 14) {
                 HStack {
-                    Text("Режим TorrServer")
+                    Text(L10n.t("Режим TorrServer", "TorrServer Mode", lang: lang))
                         .font(.system(size: 13.5, weight: .medium))
                         .foregroundStyle(Theme.textPrimary)
                     Spacer()
                     Picker("", selection: $store.settings.torrServerMode) {
                         ForEach(TorrServerMode.allCases, id: \.self) { m in
-                            Text(m.shortTitle).tag(m)
+                            Text(m.shortTitle(for: lang)).tag(m)
                         }
                     }
                     .pickerStyle(.segmented)
@@ -102,13 +126,13 @@ struct SettingsView: View {
                 }
 
                 if store.settings.torrServerMode == .remote {
-                    labeledField("URL сервера", placeholder: "http://192.168.1.50:8090", text: $store.settings.torrServerRemoteUrl)
+                    labeledField(L10n.t("URL сервера", "Server URL", lang: lang), placeholder: "http://192.168.1.50:8090", text: $store.settings.torrServerRemoteUrl)
                     HStack(spacing: 12) {
-                        labeledField("Логин", placeholder: "", text: $store.settings.torrServerUsername)
-                        labeledField("Пароль", placeholder: "", text: $store.settings.torrServerPassword)
+                        labeledField(L10n.t("Логин", "Username", lang: lang), placeholder: "", text: $store.settings.torrServerUsername)
+                        labeledField(L10n.t("Пароль", "Password", lang: lang), placeholder: "", text: $store.settings.torrServerPassword)
                     }
                     HStack(spacing: 10) {
-                        GlassPill(text: isTestingTorr ? "Проверяем..." : "Проверить", icon: "bolt.horizontal", isSelected: true) {
+                        GlassPill(text: isTestingTorr ? L10n.t("Проверяем...", "Testing...", lang: lang) : L10n.t("Проверить", "Test", lang: lang), icon: "bolt.horizontal", isSelected: true) {
                             Task { await testTorrServer() }
                         }
                         .disabled(isTestingTorr)
@@ -124,10 +148,10 @@ struct SettingsView: View {
                 Divider().background(Theme.border)
 
                 appPickerRow(
-                    title: "Видеоплеер",
+                    title: L10n.t("Видеоплеер", "Video Player", lang: lang),
                     selectedPath: store.settings.preferredPlayerAppPath,
                     detectedPath: TorrServerManager.autoDetectPlayerPath(),
-                    notFoundLabel: "Не найден (установите IINA или VLC)",
+                    notFoundLabel: L10n.t("Не найден (установите IINA или VLC)", "Not found (install IINA or VLC)", lang: lang),
                     onPick: pickPlayerApp,
                     onReset: { store.settings.preferredPlayerAppPath = "" }
                 )
@@ -136,12 +160,12 @@ struct SettingsView: View {
     }
 
     private var torrentClientCard: some View {
-        settingsCard(title: "Торрент-клиент", icon: "arrow.down.circle") {
+        settingsCard(title: L10n.t("Торрент-клиент", "Torrent Client", lang: lang), icon: "arrow.down.circle") {
             appPickerRow(
-                title: "Приложение для скачивания",
+                title: L10n.t("Приложение для скачивания", "Download App", lang: lang),
                 selectedPath: store.settings.preferredTorrentAppPath,
                 detectedPath: TorrentLauncher.autoDetectTorrentAppPath(),
-                notFoundLabel: "Не найден",
+                notFoundLabel: L10n.t("Не найден", "Not found", lang: lang),
                 onPick: pickTorrentApp,
                 onReset: { store.settings.preferredTorrentAppPath = "" }
             )
@@ -149,10 +173,10 @@ struct SettingsView: View {
     }
 
     private var parserCard: some View {
-        settingsCard(title: "Парсер торрентов", icon: "server.rack") {
+        settingsCard(title: L10n.t("Парсер торрентов", "Torrent Parser", lang: lang), icon: "server.rack") {
             VStack(alignment: .leading, spacing: 14) {
                 HStack {
-                    Text("Тип парсера")
+                    Text(L10n.t("Тип парсера", "Parser Type", lang: lang))
                         .font(.system(size: 13.5, weight: .medium))
                         .foregroundStyle(Theme.textPrimary)
                     Spacer()
@@ -165,22 +189,22 @@ struct SettingsView: View {
                     .frame(width: 260)
                 }
 
-                labeledField("Основной URL", placeholder: "https://jac.red", text: $store.settings.parserUrl)
-                labeledField("API-ключ", placeholder: "1", text: $store.settings.parserApiKey)
+                labeledField(L10n.t("Основной URL", "Primary URL", lang: lang), placeholder: "https://jac.red", text: $store.settings.parserUrl)
+                labeledField(L10n.t("API-ключ", "API Key", lang: lang), placeholder: "1", text: $store.settings.parserApiKey)
 
-                Toggle("Запасной парсер", isOn: $store.settings.useSecondaryParser)
+                Toggle(L10n.t("Запасной парсер", "Secondary Parser", lang: lang), isOn: $store.settings.useSecondaryParser)
                     .toggleStyle(.switch)
                     .font(.system(size: 13))
                     .foregroundStyle(Theme.textPrimary)
 
                 if store.settings.useSecondaryParser {
-                    labeledField("Второй URL", placeholder: "http://127.0.0.1:9117", text: $store.settings.secondaryParserUrl)
-                    labeledField("API-ключ второго парсера", placeholder: "", text: $store.settings.secondaryParserApiKey)
+                    labeledField(L10n.t("Второй URL", "Secondary URL", lang: lang), placeholder: "http://127.0.0.1:9117", text: $store.settings.secondaryParserUrl)
+                    labeledField(L10n.t("API-ключ второго парсера", "Secondary API Key", lang: lang), placeholder: "", text: $store.settings.secondaryParserApiKey)
                 }
 
                 HStack(spacing: 10) {
                     GlassPill(
-                        text: isTestingParser ? "Проверяем..." : "Проверить",
+                        text: isTestingParser ? L10n.t("Проверяем...", "Testing...", lang: lang) : L10n.t("Проверить", "Test", lang: lang),
                         icon: "bolt.horizontal",
                         isSelected: true
                     ) {
@@ -188,7 +212,7 @@ struct SettingsView: View {
                     }
                     .disabled(isTestingParser)
 
-                    GlassPill(text: "Сбросить") {
+                    GlassPill(text: L10n.t("Сбросить", "Reset", lang: lang)) {
                         store.settings.parserType = .jackett
                         store.settings.parserUrl = "https://jac.red"
                         store.settings.parserApiKey = "1"
@@ -206,22 +230,22 @@ struct SettingsView: View {
     }
 
     private var tmdbCard: some View {
-        settingsCard(title: "Каталог TMDB", icon: "film.stack") {
+        settingsCard(title: L10n.t("Каталог TMDB", "TMDB Catalog", lang: lang), icon: "film.stack") {
             VStack(alignment: .leading, spacing: 14) {
-                labeledField("API-ключ TMDB", placeholder: "4ef0d7355d9ffb5151e987764708ce96", text: $store.settings.tmdbApiKey)
+                labeledField(L10n.t("API-ключ TMDB", "TMDB API Key", lang: lang), placeholder: "4ef0d7355d9ffb5151e987764708ce96", text: $store.settings.tmdbApiKey)
 
-                Toggle("Свой прокси TMDB", isOn: $store.settings.useTmdbProxy)
+                Toggle(L10n.t("Свой прокси TMDB", "Custom TMDB Proxy", lang: lang), isOn: $store.settings.useTmdbProxy)
                     .toggleStyle(.switch)
                     .font(.system(size: 13))
                     .foregroundStyle(Theme.textPrimary)
 
                 if store.settings.useTmdbProxy {
-                    labeledField("Прокси API", placeholder: "https://tmdbapi.example.com", text: $store.settings.tmdbProxyApiUrl)
-                    labeledField("Прокси постеров", placeholder: "https://tmdbimg.example.com", text: $store.settings.tmdbProxyImageUrl)
+                    labeledField(L10n.t("Прокси API", "API Proxy", lang: lang), placeholder: "https://tmdbapi.example.com", text: $store.settings.tmdbProxyApiUrl)
+                    labeledField(L10n.t("Прокси постеров", "Poster Proxy", lang: lang), placeholder: "https://tmdbimg.example.com", text: $store.settings.tmdbProxyImageUrl)
                 }
 
                 HStack(spacing: 12) {
-                    GlassPill(text: isTestingTMDB ? "Проверяем..." : "Проверить", icon: "network") {
+                    GlassPill(text: isTestingTMDB ? L10n.t("Проверяем...", "Testing...", lang: lang) : L10n.t("Проверить", "Test", lang: lang), icon: "network") {
                         Task { await testTMDB() }
                     }
                     .disabled(isTestingTMDB)
@@ -252,7 +276,7 @@ struct SettingsView: View {
                     .font(.system(size: 13.5, weight: .medium))
                     .foregroundStyle(Theme.textPrimary)
                 if selectedPath.isEmpty {
-                    Text(detectedPath.isEmpty ? notFoundLabel : "Авто: \(appDisplayName(detectedPath))")
+                    Text(detectedPath.isEmpty ? notFoundLabel : "\(L10n.t("Авто", "Auto", lang: lang)): \(appDisplayName(detectedPath))")
                         .font(.system(size: 12, design: .monospaced))
                         .foregroundStyle(detectedPath.isEmpty ? Theme.coral : Theme.textSecondary)
                 } else {
@@ -262,9 +286,9 @@ struct SettingsView: View {
                 }
             }
             Spacer()
-            GlassPill(text: "Выбрать...", action: onPick)
+            GlassPill(text: L10n.t("Выбрать...", "Choose...", lang: lang), action: onPick)
             if !selectedPath.isEmpty {
-                GlassPill(text: "Авто", action: onReset)
+                GlassPill(text: L10n.t("Авто", "Auto", lang: lang), action: onReset)
             }
         }
     }
@@ -311,7 +335,7 @@ struct SettingsView: View {
 
     private func pickPlayerApp() {
         let panel = NSOpenPanel()
-        panel.title = "Выберите видеоплеер"
+        panel.title = L10n.t("Выберите видеоплеер", "Choose Video Player", lang: lang)
         panel.allowedContentTypes = [.applicationBundle]
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
@@ -323,7 +347,7 @@ struct SettingsView: View {
 
     private func pickTorrentApp() {
         let panel = NSOpenPanel()
-        panel.title = "Выберите приложение для скачивания"
+        panel.title = L10n.t("Выберите приложение для скачивания", "Choose Download App", lang: lang)
         panel.allowedContentTypes = [.applicationBundle]
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
@@ -341,7 +365,7 @@ struct SettingsView: View {
                 torrTestStatus = msg
             }
             torrTestOK = true
-            torrTestStatus = "Доступен: \(base) (\(store.torrServer.serverVersion ?? "OK"))"
+            torrTestStatus = "\(L10n.t("Доступен", "Reachable", lang: lang)): \(base) (\(store.torrServer.serverVersion ?? "OK"))"
         } catch {
             torrTestOK = false
             torrTestStatus = error.localizedDescription

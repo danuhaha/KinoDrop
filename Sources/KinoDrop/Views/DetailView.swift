@@ -22,11 +22,13 @@ struct DetailView: View {
 
     private var displayItem: MediaItem { detail?.item ?? item }
 
+    private var lang: AppLanguage { store.settings.language }
+
     private var eyebrowMeta: String {
-        var parts: [String] = [displayItem.kind.localizedLabel.uppercased()]
+        var parts: [String] = [displayItem.kind.localizedLabel(for: lang).uppercased()]
         if let year = displayItem.year { parts.append(year) }
         if let country = detail?.countries.first { parts.append(country) }
-        if let rt = detail?.runtimeText { parts.append(rt) }
+        if let rt = detail?.runtimeText(for: lang) { parts.append(rt) }
         return parts.joined(separator: "  ·  ")
     }
 
@@ -99,7 +101,8 @@ struct DetailView: View {
                 .transition(.opacity)
             }
         }
-        .task(id: item.uniqueKey) {
+        .task(id: "\(item.uniqueKey)-\(lang.rawValue)") {
+            episodesBySeason = [:]
             await loadAll()
         }
         .onChange(of: selectedSeason) { _, newVal in
@@ -249,7 +252,9 @@ struct DetailView: View {
                         HStack(spacing: 7) {
                             Image(systemName: bookmarked ? "bookmark.fill" : "bookmark")
                                 .font(.system(size: 13.5, weight: .semibold))
-                            Text(bookmarked ? "В закладках" : "Сохранить в закладки")
+                            Text(bookmarked
+                                 ? L10n.t("В закладках", "Bookmarked", lang: lang)
+                                 : L10n.t("Сохранить в закладки", "Save to Bookmarks", lang: lang))
                                 .font(.system(size: 13.5, weight: .semibold))
                         }
                         .foregroundStyle(bookmarked ? Color.black.opacity(0.92) : .white)
@@ -281,7 +286,7 @@ struct DetailView: View {
 
         return VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .center, spacing: 10) {
-                Text("Серии")
+                Text(L10n.t("Серии", "Episodes", lang: lang))
                     .font(.system(size: 18, weight: .bold))
                     .foregroundStyle(.white)
 
@@ -290,7 +295,7 @@ struct DetailView: View {
                         HStack(spacing: 5) {
                             ForEach(allSeasons) { s in
                                 GlassPill(
-                                    text: "\(s.seasonNumber) сез.",
+                                    text: lang == .en ? "S\(s.seasonNumber)" : "\(s.seasonNumber) сез.",
                                     isSelected: seasonNumber == s.seasonNumber
                                 ) {
                                     selectedSeason = s.seasonNumber
@@ -302,7 +307,7 @@ struct DetailView: View {
                         .padding(.vertical, 2)
                     }
                 } else {
-                    Text("Сезон \(seasonNumber)")
+                    Text(lang == .en ? "Season \(seasonNumber)" : "Сезон \(seasonNumber)")
                         .font(.system(size: 13.5, weight: .medium))
                         .foregroundStyle(Theme.textMuted)
                 }
@@ -310,7 +315,7 @@ struct DetailView: View {
                 Spacer()
 
                 if selectedEpisode != nil {
-                    Button("Сбросить серию") {
+                    Button(L10n.t("Сбросить серию", "Clear episode", lang: lang)) {
                         selectedEpisode = nil
                     }
                     .buttonStyle(.plain)
@@ -372,7 +377,7 @@ struct DetailView: View {
                                                 .liquidGlassCapsule(clear: true)
                                                 Spacer()
                                                 if let rt = ep.runtime, rt > 0 {
-                                                    Text("\(rt) мин")
+                                                    Text(lang == .en ? "\(rt)m" : "\(rt) мин")
                                                         .font(.system(size: 10.5, weight: .medium))
                                                         .foregroundStyle(.white.opacity(0.85))
                                                 }
@@ -403,7 +408,7 @@ struct DetailView: View {
 
     private func castSection(_ cast: [CastMember]) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("В ролях")
+            Text(L10n.t("В ролях", "Cast", lang: lang))
                 .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(Theme.textSecondary)
 

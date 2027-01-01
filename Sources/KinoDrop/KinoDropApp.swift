@@ -43,26 +43,27 @@ struct KinoDropApp: App {
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1260, height: 840)
         .commands {
+            let lang = store.settings.language
             CommandGroup(after: .textEditing) {
-                Button("Фокус на поиск") {
+                Button(L10n.t("Фокус на поиск", "Focus Search", lang: lang)) {
                     searchFocusTrigger += 1
                 }
                 .keyboardShortcut("k", modifiers: .command)
             }
-            CommandMenu("Навигация") {
-                Button("Поиск") {
+            CommandMenu(L10n.t("Навигация", "Navigation", lang: lang)) {
+                Button(L10n.t("Поиск", "Search", lang: lang)) {
                     searchFocusTrigger += 1
                 }
                 .keyboardShortcut("1", modifiers: .command)
 
-                Button("Закладки") {
+                Button(L10n.t("Закладки", "Bookmarks", lang: lang)) {
                     activeTab = .bookmarks
                 }
                 .keyboardShortcut("2", modifiers: .command)
 
                 Divider()
 
-                Button("Настройки") {
+                Button(L10n.t("Настройки", "Settings", lang: lang)) {
                     activeTab = .settings
                 }
                 .keyboardShortcut(",", modifiers: .command)

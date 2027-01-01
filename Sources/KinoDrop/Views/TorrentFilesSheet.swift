@@ -72,6 +72,8 @@ struct TorrentFilesOverlay: View {
         return kinds > 1
     }
 
+    private var lang: AppLanguage { store.settings.language }
+
     private var selectionLabel: String {
         guard let torrent = inspected else { return "" }
         let chosen = torrent.files.filter { selectedIndices.contains($0.index) }
@@ -82,15 +84,14 @@ struct TorrentFilesOverlay: View {
         if !codes.isEmpty && codes.count <= 3 {
             return codes.joined(separator: ", ")
         }
-        return "\(chosen.count) из \(torrent.files.count)"
+        return L10n.t("\(chosen.count) из \(torrent.files.count)", "\(chosen.count) of \(torrent.files.count)", lang: lang)
     }
 
     private var cleanHeaderTitle: String {
         let base = mediaItem?.title ?? release.title
         var parts = [base]
-        if let s = release.seasonLabel {
-            if let ep = release.episodesLabel {
-                let epStr = ep.lowercased().contains("сер") ? ep : "серии \(ep)"
+        if let s = release.formattedSeasonLabel(for: lang) {
+            if let epStr = release.formattedEpisodesLabel(for: lang) {
                 parts.append("\(s) (\(epStr))")
             } else {
                 parts.append(s)
@@ -178,7 +179,7 @@ struct TorrentFilesOverlay: View {
             }
             .buttonStyle(.plain)
             .keyboardShortcut(.cancelAction)
-            .help("Закрыть (Esc)")
+            .help(L10n.t("Закрыть (Esc)", "Close (Esc)", lang: lang))
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 16)
@@ -192,11 +193,11 @@ struct TorrentFilesOverlay: View {
             if fileSeasons.count > 1 {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
-                        GlassPill(text: "Все (\(fileSeasons.count) сез.)", isSelected: selectedFileSeason == nil) {
+                        GlassPill(text: L10n.t("Все (\(fileSeasons.count) сез.)", "All (\(fileSeasons.count) s.)", lang: lang), isSelected: selectedFileSeason == nil) {
                             selectedFileSeason = nil
                         }
                         ForEach(fileSeasons, id: \.self) { s in
-                            GlassPill(text: "Сезон \(s)", isSelected: selectedFileSeason == s) {
+                            GlassPill(text: L10n.t("Сезон \(s)", "Season \(s)", lang: lang), isSelected: selectedFileSeason == s) {
                                 selectedFileSeason = (selectedFileSeason == s) ? nil : s
                                 Task { await ensureSeasonEpisodesLoaded(s) }
                             }
@@ -211,24 +212,24 @@ struct TorrentFilesOverlay: View {
             // Compact bar
             HStack(spacing: 8) {
                 if hasMultipleKinds {
-                    GlassPill(text: "Все", isSelected: filterKind == nil) { filterKind = nil }
+                    GlassPill(text: L10n.t("Все", "All", lang: lang), isSelected: filterKind == nil) { filterKind = nil }
                     if !torrent.videoFiles.isEmpty {
-                        GlassPill(text: "Видео", isSelected: filterKind == .video) {
+                        GlassPill(text: L10n.t("Видео", "Video", lang: lang), isSelected: filterKind == .video) {
                             filterKind = (filterKind == .video) ? nil : .video
                         }
                     }
                     if !torrent.audioFiles.isEmpty {
-                        GlassPill(text: "Озвучки", isSelected: filterKind == .audio) {
+                        GlassPill(text: L10n.t("Озвучки", "Audio", lang: lang), isSelected: filterKind == .audio) {
                             filterKind = (filterKind == .audio) ? nil : .audio
                         }
                     }
                     if !torrent.subtitleFiles.isEmpty {
-                        GlassPill(text: "Субтитры", isSelected: filterKind == .subtitle) {
+                        GlassPill(text: L10n.t("Субтитры", "Subtitles", lang: lang), isSelected: filterKind == .subtitle) {
                             filterKind = (filterKind == .subtitle) ? nil : .subtitle
                         }
                     }
                 } else {
-                    Text("Показано \(filteredFiles.count) из \(torrent.files.count)")
+                    Text(L10n.t("Показано \(filteredFiles.count) из \(torrent.files.count)", "Showing \(filteredFiles.count) of \(torrent.files.count)", lang: lang))
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(Theme.textMuted)
                 }
@@ -237,7 +238,7 @@ struct TorrentFilesOverlay: View {
 
                 let visibleIndices = Set(filteredFiles.map(\.index))
                 let allVisibleSelected = !visibleIndices.isEmpty && visibleIndices.isSubset(of: selectedIndices)
-                Button(allVisibleSelected ? "Снять выбор" : "Выбрать показанные") {
+                Button(allVisibleSelected ? L10n.t("Снять выбор", "Deselect all", lang: lang) : L10n.t("Выбрать показанные", "Select visible", lang: lang)) {
                     if allVisibleSelected {
                         selectedIndices.subtract(visibleIndices)
                     } else {
@@ -279,6 +280,7 @@ struct TorrentFilesOverlay: View {
                             displayTitle: cleanDisplayName(for: file),
                             isChecked: selectedIndices.contains(file.index),
                             isLastUsed: store.isLastUsedFile(file, in: release, for: mediaItem),
+                            lang: lang,
                             onToggle: {
                                 if selectedIndices.contains(file.index) {
                                     selectedIndices.remove(file.index)
@@ -323,8 +325,8 @@ struct TorrentFilesOverlay: View {
         HStack(spacing: 10) {
             if let torrent = inspected {
                 Text(selectedIndices.isEmpty
-                     ? "Нажмите ▶ для просмотра или выберите серии"
-                     : "\(selectedIndices.count) из \(torrent.files.count)  ·  \(TorrentParser.formatBytes(selectedBytes))")
+                     ? L10n.t("Нажмите ▶ для просмотра или выберите серии", "Click ▶ to watch or select episodes", lang: lang)
+                     : "\(L10n.t("\(selectedIndices.count) из \(torrent.files.count)", "\(selectedIndices.count) of \(torrent.files.count)", lang: lang))  ·  \(TorrentParser.formatBytes(selectedBytes))")
                     .font(.system(size: 12.5, weight: .medium, design: .rounded))
                     .foregroundStyle(selectedIndices.isEmpty ? Theme.textMuted : Theme.textPrimary)
                     .monospacedDigit()
@@ -363,7 +365,9 @@ struct TorrentFilesOverlay: View {
                     HStack(spacing: 6) {
                         Image(systemName: "play.fill")
                             .font(.system(size: 11))
-                        Text(selectedIndices.count == 1 ? "Смотреть" : "Смотреть плейлист")
+                        Text(selectedIndices.count == 1
+                             ? L10n.t("Смотреть", "Watch", lang: lang)
+                             : L10n.t("Смотреть плейлист", "Watch playlist", lang: lang))
                             .font(.system(size: 13, weight: .semibold))
                     }
                     .foregroundStyle(Color.black.opacity(0.92))
@@ -383,7 +387,9 @@ struct TorrentFilesOverlay: View {
                     HStack(spacing: 5) {
                         Image(systemName: "arrow.down")
                             .font(.system(size: 11, weight: .bold))
-                        Text(selectedIndices.count == torrent.files.count ? "Скачать всё" : "Скачать")
+                        Text(selectedIndices.count == torrent.files.count
+                             ? L10n.t("Скачать всё", "Download all", lang: lang)
+                             : L10n.t("Скачать", "Download", lang: lang))
                             .font(.system(size: 13, weight: .medium))
                     }
                     .foregroundStyle(selectedIndices.isEmpty ? Theme.textMuted : .white)
@@ -401,7 +407,7 @@ struct TorrentFilesOverlay: View {
                 } label: {
                     HStack(spacing: 6) {
                         Image(systemName: "play.fill").font(.system(size: 11))
-                        Text("Смотреть онлайн")
+                        Text(L10n.t("Смотреть онлайн", "Watch online", lang: lang))
                             .font(.system(size: 13, weight: .semibold))
                     }
                     .foregroundStyle(Color.black.opacity(0.92))
@@ -417,7 +423,7 @@ struct TorrentFilesOverlay: View {
                         onClose()
                     }
                 } label: {
-                    Text("Скачать в клиенте")
+                    Text(L10n.t("Скачать в клиенте", "Open in client", lang: lang))
                         .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(.white)
                         .padding(.horizontal, 15)
@@ -436,7 +442,7 @@ struct TorrentFilesOverlay: View {
     private var loadingView: some View {
         VStack(spacing: 12) {
             ProgressView().controlSize(.regular)
-            Text("Загружаем список серий...")
+            Text(L10n.t("Загружаем список серий...", "Loading episodes...", lang: lang))
                 .font(.system(size: 13.5))
                 .foregroundStyle(Theme.textSecondary)
         }
@@ -448,10 +454,10 @@ struct TorrentFilesOverlay: View {
             Image(systemName: "doc.questionmark")
                 .font(.system(size: 30, weight: .light))
                 .foregroundStyle(Theme.textMuted)
-            Text("Список файлов недоступен заранее")
+            Text(L10n.t("Список файлов недоступен заранее", "File list unavailable in advance", lang: lang))
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(.white)
-            Text("Нажмите «Открыть в клиенте» — выбрать нужные серии можно прямо в окне торрент-клиента.")
+            Text(L10n.t("Нажмите «Скачать в клиенте» — выбрать нужные серии можно прямо в окне торрент-клиента.", "Click \"Open in client\" to choose specific episodes directly in your torrent client.", lang: lang))
                 .font(.system(size: 12.5))
                 .foregroundStyle(Theme.textSecondary)
                 .multilineTextAlignment(.center)
@@ -472,7 +478,7 @@ struct TorrentFilesOverlay: View {
                     return match.name
                 }
             }
-            return "Серия \(epNum)"
+            return L10n.t("Серия \(epNum)", "Episode \(epNum)", lang: lang)
         }
         let noExt = (file.fileName as NSString).deletingPathExtension
         let cleaned = noExt
@@ -548,6 +554,7 @@ private struct CleanFileRow: View {
     let displayTitle: String
     let isChecked: Bool
     let isLastUsed: Bool
+    let lang: AppLanguage
     let onToggle: () -> Void
     let onPlayThis: () -> Void
     let onDownloadOnlyThis: () -> Void
@@ -610,7 +617,7 @@ private struct CleanFileRow: View {
                                 .foregroundStyle(.white)
                         }
                         .buttonStyle(.plain)
-                        .help("Смотреть онлайн в плеере")
+                        .help(L10n.t("Смотреть онлайн в плеере", "Stream online in player", lang: lang))
                     }
 
                     Button(action: onDownloadOnlyThis) {
@@ -619,7 +626,7 @@ private struct CleanFileRow: View {
                             .foregroundStyle(Theme.textSecondary)
                     }
                     .buttonStyle(.plain)
-                    .help("Скачать только этот файл")
+                    .help(L10n.t("Скачать только этот файл", "Download only this file", lang: lang))
                 }
                 .transition(.opacity)
             }

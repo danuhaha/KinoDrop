@@ -145,6 +145,15 @@ enum HDRType: String, CaseIterable, Hashable, Codable {
     case hdr = "HDR"
     case dolbyVision = "Dolby Vision"
     case sdr = "SDR"
+
+    func localizedTitle(_ lang: AppLanguage) -> String {
+        switch self {
+        case .any: return L10n.t("Любой", "Any", lang: lang)
+        case .hdr: return "HDR"
+        case .dolbyVision: return "Dolby Vision"
+        case .sdr: return "SDR"
+        }
+    }
 }
 
 enum SubtitleFilter: String, CaseIterable, Hashable, Codable {
@@ -152,6 +161,15 @@ enum SubtitleFilter: String, CaseIterable, Hashable, Codable {
     case withSubs = "С субтитрами"
     case russian = "Русские"
     case english = "Английские"
+
+    func localizedTitle(_ lang: AppLanguage) -> String {
+        switch self {
+        case .any: return L10n.t("Любые", "Any", lang: lang)
+        case .withSubs: return L10n.t("С субтитрами", "With subtitles", lang: lang)
+        case .russian: return L10n.t("Русские", "Russian", lang: lang)
+        case .english: return L10n.t("Английские", "English", lang: lang)
+        }
+    }
 }
 
 enum TorrentSortOption: String, CaseIterable, Hashable, Codable {
@@ -161,6 +179,17 @@ enum TorrentSortOption: String, CaseIterable, Hashable, Codable {
     case sizeDesc = "Размер ↓"
     case quality = "По качеству"
     case date = "По дате"
+
+    func localizedTitle(_ lang: AppLanguage) -> String {
+        switch self {
+        case .recommended: return L10n.t("Рекомендуемые", "Recommended", lang: lang)
+        case .seeders: return L10n.t("По сидам", "Seeders", lang: lang)
+        case .sizeAsc: return L10n.t("Размер ↑", "Size ↑", lang: lang)
+        case .sizeDesc: return L10n.t("Размер ↓", "Size ↓", lang: lang)
+        case .quality: return L10n.t("По качеству", "Quality", lang: lang)
+        case .date: return L10n.t("По дате", "Date", lang: lang)
+        }
+    }
 }
 
 struct TorrentRelease: Identifiable, Hashable {
@@ -221,8 +250,37 @@ struct TorrentRelease: Identifiable, Hashable {
     }
 
     var perEpisodeSizeFormatted: String? {
+        perEpisodeSizeFormatted(for: L10n.current)
+    }
+
+    func perEpisodeSizeFormatted(for lang: AppLanguage) -> String? {
         guard sizeBytes > 0, let count = estimatedEpisodeCount, count > 1 else { return nil }
-        return "~\(TorrentParser.formatBytes(sizeBytes / Int64(count))) / сер."
+        let suffix = lang == .en ? "ep." : "сер."
+        return "~\(TorrentParser.formatBytes(sizeBytes / Int64(count))) / \(suffix)"
+    }
+
+    func formattedSeasonLabel(for lang: AppLanguage) -> String? {
+        guard !seasons.isEmpty else { return seasonLabel }
+        if seasons.count == 1 {
+            return lang == .en ? "Season \(seasons[0])" : "Сезон \(seasons[0])"
+        }
+        if let first = seasons.first, let last = seasons.last, last - first + 1 == seasons.count {
+            return lang == .en ? "Seasons \(first)–\(last)" : "Сезоны \(first)–\(last)"
+        }
+        let prefix = lang == .en ? "Seasons " : "Сезоны "
+        return prefix + seasons.map(String.init).joined(separator: ", ")
+    }
+
+    func formattedEpisodesLabel(for lang: AppLanguage) -> String? {
+        guard let ep = episodesLabel, !ep.isEmpty else { return nil }
+        if lang == .en {
+            let cleaned = ep.replacingOccurrences(of: " из ", with: " of ", options: .caseInsensitive)
+            if cleaned.lowercased().hasPrefix("e") {
+                return cleaned
+            }
+            return "ep. \(cleaned)"
+        }
+        return ep.lowercased().contains("сер") ? ep : "серии \(ep)"
     }
 
     /// Smart score balancing seeders, resolution, and practical file size (penalizes bloated 100GB+ Remuxes so sane rips appear near top)

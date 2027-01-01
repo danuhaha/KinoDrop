@@ -11,13 +11,13 @@ enum TorrentInspectError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .missingInfoHash:
-            return "Не удалось определить infohash этой раздачи."
+            return L10n.t("Не удалось определить infohash этой раздачи.", "Could not determine this release's infohash.")
         case .notFoundInCache:
-            return "Список файлов для этой раздачи пока не найден в публичном кеше .torrent — её можно отправить целиком в торрент-клиент и выбрать серии там."
+            return L10n.t("Список файлов для этой раздачи пока не найден в публичном кеше .torrent — её можно отправить целиком в торрент-клиент и выбрать серии там.", "File list for this release is not in the public .torrent cache yet — you can open it in your torrent client and pick episodes there.")
         case .invalidTorrentFile:
-            return "Не удалось прочитать структуру .torrent файла."
+            return L10n.t("Не удалось прочитать структуру .torrent файла.", "Failed to read .torrent file structure.")
         case .networkError(let msg):
-            return "Ошибка загрузки списка файлов: \(msg)"
+            return L10n.t("Ошибка загрузки списка файлов: \(msg)", "Failed to load file list: \(msg)")
         }
     }
 }
@@ -29,11 +29,15 @@ enum TorrentFileKind: String, Hashable {
     case other
 
     var label: String {
+        label(for: L10n.current)
+    }
+
+    func label(for lang: AppLanguage) -> String {
         switch self {
-        case .video: return "Видео"
-        case .audio: return "Озвучка (внеш.)"
-        case .subtitle: return "Субтитры"
-        case .other: return "Прочее"
+        case .video: return L10n.t("Видео", "Video", lang: lang)
+        case .audio: return L10n.t("Озвучка (внеш.)", "Audio (ext.)", lang: lang)
+        case .subtitle: return L10n.t("Субтитры", "Subtitles", lang: lang)
+        case .other: return L10n.t("Прочее", "Other", lang: lang)
         }
     }
 

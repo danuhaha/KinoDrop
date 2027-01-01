@@ -38,7 +38,7 @@ enum TorrentParser {
     }()
 
     static func parse(raw: JacRedRawItem, isSeries: Bool) -> TorrentRelease {
-        let title = (raw.title ?? "Без названия").trimmingCharacters(in: .whitespacesAndNewlines)
+        let title = (raw.title ?? L10n.t("Без названия", "Untitled")).trimmingCharacters(in: .whitespacesAndNewlines)
         let lower = title.lowercased()
         let ffprobe = raw.ffprobe ?? []
 

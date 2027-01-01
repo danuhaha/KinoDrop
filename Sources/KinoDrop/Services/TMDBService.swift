@@ -8,10 +8,14 @@ enum TMDBError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .invalidURL: return "Некорректный адрес TMDB API."
-        case .httpError(let code): return "TMDB вернул ошибку HTTP \(code). Проверьте API-ключ или прокси в настройках."
-        case .decodingError(let msg): return "Ошибка разбора ответа TMDB: \(msg)"
-        case .networkError(let msg): return "Не удалось подключиться к TMDB: \(msg)"
+        case .invalidURL:
+            return L10n.t("Некорректный адрес TMDB API.", "Invalid TMDB API URL.")
+        case .httpError(let code):
+            return L10n.t("TMDB вернул ошибку HTTP \(code). Проверьте API-ключ или прокси в настройках.", "TMDB returned HTTP \(code). Check your API key or proxy in Settings.")
+        case .decodingError(let msg):
+            return L10n.t("Ошибка разбора ответа TMDB: \(msg)", "Failed to decode TMDB response: \(msg)")
+        case .networkError(let msg):
+            return L10n.t("Не удалось подключиться к TMDB: \(msg)", "Could not connect to TMDB: \(msg)")
         }
     }
 }
@@ -162,7 +166,7 @@ final class TMDBService {
     private func searchSingle(endpoint: String, forcedKind: MediaKind?, query: String, settings: AppSettings) async throws -> [MediaItem] {
         let items = [
             URLQueryItem(name: "query", value: query),
-            URLQueryItem(name: "language", value: "ru-RU"),
+            URLQueryItem(name: "language", value: settings.language.tmdbCode),
             URLQueryItem(name: "include_adult", value: "false"),
             URLQueryItem(name: "page", value: "1")
         ]
@@ -175,7 +179,7 @@ final class TMDBService {
     func fetchSeasonEpisodes(tvId: Int, seasonNumber: Int, settings: AppSettings) async throws -> [MediaEpisode] {
         let url = try buildAPIURL(
             endpoint: "tv/\(tvId)/season/\(seasonNumber)",
-            queryItems: [URLQueryItem(name: "language", value: "ru-RU")],
+            queryItems: [URLQueryItem(name: "language", value: settings.language.tmdbCode)],
             settings: settings
         )
         let raw: TMDBRawSeasonDetail = try await fetch(url)
@@ -184,7 +188,7 @@ final class TMDBService {
                 id: ep.id,
                 seasonNumber: ep.seasonNumber ?? seasonNumber,
                 episodeNumber: ep.episodeNumber,
-                name: (ep.name?.isEmpty == false ? ep.name! : "Серия \(ep.episodeNumber)"),
+                name: (ep.name?.isEmpty == false ? ep.name! : L10n.t("Серия \(ep.episodeNumber)", "Episode \(ep.episodeNumber)", lang: settings.language)),
                 overview: ep.overview,
                 airDate: ep.airDate,
                 runtime: ep.runtime,
@@ -199,7 +203,7 @@ final class TMDBService {
         let url = try buildAPIURL(
             endpoint: endpoint,
             queryItems: [
-                URLQueryItem(name: "language", value: "ru-RU"),
+                URLQueryItem(name: "language", value: settings.language.tmdbCode),
                 URLQueryItem(name: "append_to_response", value: "credits,external_ids")
             ],
             settings: settings
@@ -289,11 +293,11 @@ final class TMDBService {
             )
             let (_, response) = try await session.data(from: url)
             if let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) {
-                return .success("TMDB доступен (HTTP \(http.statusCode))")
+                return .success(L10n.t("TMDB доступен (HTTP \(http.statusCode))", "TMDB reachable (HTTP \(http.statusCode))", lang: settings.language))
             } else if let http = response as? HTTPURLResponse {
                 return .failure(TMDBError.httpError(http.statusCode))
             }
-            return .success("TMDB доступен")
+            return .success(L10n.t("TMDB доступен", "TMDB reachable", lang: settings.language))
         } catch {
             return .failure(error)
         }

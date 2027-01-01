@@ -12,6 +12,14 @@ enum SearchScope: String, CaseIterable {
         case .tv: return .tv
         }
     }
+
+    func localizedTitle(_ lang: AppLanguage) -> String {
+        switch self {
+        case .all: return L10n.t("Всё", "All", lang: lang)
+        case .movie: return L10n.t("Фильмы", "Movies", lang: lang)
+        case .tv: return L10n.t("Сериалы", "Series", lang: lang)
+        }
+    }
 }
 
 struct SearchView: View {
@@ -203,7 +211,7 @@ struct SearchView: View {
                 LiquidGlassGroup(spacing: 8) {
                     HStack(spacing: 8) {
                         ForEach(SearchScope.allCases, id: \.self) { s in
-                            GlassPill(text: s.rawValue, isSelected: !rawMode && scope == s) {
+                            GlassPill(text: s.localizedTitle(store.settings.language), isSelected: !rawMode && scope == s) {
                                 rawMode = false
                                 scope = s
                             }
@@ -214,8 +222,9 @@ struct SearchView: View {
                 Spacer(minLength: 0)
 
                 if !isQueryEmpty {
+                    let lang = store.settings.language
                     GlassPill(
-                        text: rawMode ? "К карточкам" : "Напрямую в парсере",
+                        text: rawMode ? L10n.t("К карточкам", "Catalog view", lang: lang) : L10n.t("Напрямую в парсере", "Search parser directly", lang: lang),
                         icon: rawMode ? "square.grid.2x2" : "bolt.fill",
                         isSelected: rawMode
                     ) {
@@ -237,10 +246,11 @@ struct SearchView: View {
     // MARK: - Clean Idle Shelves (no random recent-search chips!)
 
     private var idleShelves: some View {
-        VStack(alignment: .leading, spacing: 32) {
+        let lang = store.settings.language
+        return VStack(alignment: .leading, spacing: 32) {
             if !store.bookmarks.isEmpty {
                 VStack(alignment: .leading, spacing: 14) {
-                    Text("Закладки")
+                    Text(L10n.t("Закладки", "Bookmarks", lang: lang))
                         .font(.system(size: 18, weight: .bold))
                         .foregroundStyle(Theme.textPrimary)
 
@@ -264,7 +274,7 @@ struct SearchView: View {
             if !store.recentMedia.isEmpty {
                 VStack(alignment: .leading, spacing: 14) {
                     HStack(spacing: 10) {
-                        Text("Недавно искали")
+                        Text(L10n.t("Недавно искали", "Recently viewed", lang: lang))
                             .font(.system(size: 18, weight: .bold))
                             .foregroundStyle(Theme.textPrimary)
 
@@ -278,7 +288,7 @@ struct SearchView: View {
                                 Image(systemName: "xmark")
                                     .font(.system(size: 10.5, weight: .semibold))
                                 if isClearRecentHovered {
-                                    Text("Очистить")
+                                    Text(L10n.t("Очистить", "Clear", lang: lang))
                                         .font(.system(size: 12, weight: .medium))
                                         .transition(.opacity)
                                 }
@@ -294,7 +304,7 @@ struct SearchView: View {
                                 isClearRecentHovered = hovering
                             }
                         }
-                        .help("Очистить историю поиска")
+                        .help(L10n.t("Очистить историю поиска", "Clear recent history", lang: lang))
                     }
 
                     ScrollView(.horizontal, showsIndicators: false) {
@@ -326,7 +336,8 @@ struct SearchView: View {
     // MARK: - Search Results Grid
 
     private var resultsGrid: some View {
-        Group {
+        let lang = store.settings.language
+        return Group {
             if let err = errorMessage {
                 VStack(spacing: 14) {
                     Text(err)
@@ -334,10 +345,10 @@ struct SearchView: View {
                         .foregroundStyle(Theme.textSecondary)
                         .multilineTextAlignment(.center)
                     HStack(spacing: 10) {
-                        GlassPill(text: "Повторить", isSelected: true) {
+                        GlassPill(text: L10n.t("Повторить", "Retry", lang: lang), isSelected: true) {
                             scheduleSearch(query, immediate: true)
                         }
-                        GlassPill(text: "Искать в парсере") {
+                        GlassPill(text: L10n.t("Искать в парсере", "Search in parser", lang: lang)) {
                             rawMode = true
                             Task { await performRawSearch(query) }
                         }
@@ -347,10 +358,10 @@ struct SearchView: View {
                 .padding(.vertical, 60)
             } else if results.isEmpty && !isSearching {
                 VStack(spacing: 14) {
-                    Text("В каталоге TMDB ничего не найдено")
+                    Text(L10n.t("В каталоге TMDB ничего не найдено", "Nothing found in TMDB catalog", lang: lang))
                         .font(.system(size: 16, weight: .semibold))
                         .foregroundStyle(Theme.textPrimary)
-                    GlassPill(text: "Искать «\(query)» напрямую в парсере", isSelected: true) {
+                    GlassPill(text: L10n.t("Искать «\(query)» напрямую в парсере", "Search \"\(query)\" directly in parser", lang: lang), isSelected: true) {
                         rawMode = true
                         Task { await performRawSearch(query) }
                     }
@@ -425,6 +436,7 @@ struct SearchView: View {
 }
 
 private struct RecentPosterCard: View {
+    @EnvironmentObject private var store: AppStore
     let item: MediaItem
     let onSelect: () -> Void
     let onRemove: () -> Void
@@ -432,6 +444,7 @@ private struct RecentPosterCard: View {
     @State private var isHovered = false
 
     var body: some View {
+        let lang = store.settings.language
         PosterCardView(item: item, onSelect: onSelect)
             .overlay(alignment: .topTrailing) {
                 if isHovered {
@@ -445,13 +458,13 @@ private struct RecentPosterCard: View {
                     }
                     .buttonStyle(.plain)
                     .padding(8)
-                    .help("Убрать из недавних")
+                    .help(L10n.t("Убрать из недавних", "Remove from recent", lang: lang))
                     .transition(.opacity)
                 }
             }
             .contextMenu {
                 Button(role: .destructive, action: onRemove) {
-                    Label("Убрать из недавних", systemImage: "trash")
+                    Label(L10n.t("Убрать из недавних", "Remove from recent", lang: lang), systemImage: "trash")
                 }
             }
             .onHover { isHovered = $0 }

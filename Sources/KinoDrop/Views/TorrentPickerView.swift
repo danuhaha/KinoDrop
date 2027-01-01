@@ -187,12 +187,14 @@ struct TorrentPickerView: View {
         }
     }
 
+    private var lang: AppLanguage { store.settings.language }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            // Ultra-clean Header: Title + Compact Season Pills + ONE "Фильтры" Button + Sort
+            // Ultra-clean Header: Title + Compact Season Pills + ONE "Filters" Button + Sort
             HStack(alignment: .center, spacing: 12) {
                 HStack(alignment: .firstTextBaseline, spacing: 9) {
-                    Text("Раздачи")
+                    Text(L10n.t("Раздачи", "Releases", lang: lang))
                         .font(.system(size: 21, weight: .bold))
                         .foregroundStyle(.white)
 
@@ -203,20 +205,20 @@ struct TorrentPickerView: View {
                     }
                 }
 
-                // Compact Season Pills inline for series (just numbers: Все, 1, 2, 3...)
+                // Compact Season Pills inline for series
                 if isSeries && !availableSeasons.isEmpty && !isLoading {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 5) {
-                            GlassPill(text: "Все", isSelected: selectedSeason == nil) {
+                            GlassPill(text: L10n.t("Все", "All", lang: lang), isSelected: selectedSeason == nil) {
                                 selectedSeason = nil
                             }
                             ForEach(availableSeasons, id: \.self) { season in
-                                GlassPill(text: "\(season) сез.", isSelected: selectedSeason == season) {
+                                GlassPill(text: lang == .en ? "S\(season)" : "\(season) сез.", isSelected: selectedSeason == season) {
                                     selectedSeason = (selectedSeason == season) ? nil : season
                                 }
                             }
                             if hasMultiSeasonPacks {
-                                GlassPill(text: "Сборники", isSelected: selectedSeason == -1) {
+                                GlassPill(text: L10n.t("Сборники", "Packs", lang: lang), isSelected: selectedSeason == -1) {
                                     selectedSeason = (selectedSeason == -1) ? nil : -1
                                 }
                             }
@@ -228,14 +230,14 @@ struct TorrentPickerView: View {
                 Spacer()
 
                 if !releases.isEmpty {
-                    // Single clean "Фильтры" Liquid Glass button opening a tidy popover!
+                    let filtersWord = L10n.t("Фильтры", "Filters", lang: lang)
                     Button {
                         showFiltersPopover.toggle()
                     } label: {
                         HStack(spacing: 6) {
                             Image(systemName: "slider.horizontal.3")
                                 .font(.system(size: 12, weight: .medium))
-                            Text(activeHiddenFiltersCount > 0 ? "Фильтры · \(activeHiddenFiltersCount)" : "Фильтры")
+                            Text(activeHiddenFiltersCount > 0 ? "\(filtersWord) · \(activeHiddenFiltersCount)" : filtersWord)
                                 .font(.system(size: 12.5, weight: activeHiddenFiltersCount > 0 ? .semibold : .medium))
                         }
                         .foregroundStyle(activeHiddenFiltersCount > 0 ? Color.black.opacity(0.92) : Theme.textPrimary)
@@ -258,7 +260,7 @@ struct TorrentPickerView: View {
                                 store.savedFilters.sortOption = opt
                             } label: {
                                 HStack {
-                                    Text(opt.rawValue)
+                                    Text(opt.localizedTitle(lang))
                                     if sortOption == opt { Image(systemName: "checkmark") }
                                 }
                             }
@@ -267,7 +269,7 @@ struct TorrentPickerView: View {
                         HStack(spacing: 5) {
                             Image(systemName: "arrow.up.arrow.down")
                                 .font(.system(size: 11, weight: .medium))
-                            Text(sortOption.rawValue)
+                            Text(sortOption.localizedTitle(lang))
                                 .font(.system(size: 12.5, weight: .medium))
                         }
                         .foregroundStyle(Theme.textPrimary)
@@ -305,12 +307,12 @@ struct TorrentPickerView: View {
 
         return VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Text("Фильтры")
+                Text(L10n.t("Фильтры", "Filters", lang: lang))
                     .font(.system(size: 15, weight: .bold))
                     .foregroundStyle(.white)
                 Spacer()
                 if activeHiddenFiltersCount > 0 {
-                    Button("Сбросить") {
+                    Button(L10n.t("Сбросить", "Reset", lang: lang)) {
                         resetFilters()
                     }
                     .buttonStyle(.plain)
@@ -324,7 +326,7 @@ struct TorrentPickerView: View {
                 Image(systemName: "magnifyingglass")
                     .font(.system(size: 11.5))
                     .foregroundStyle(Theme.textMuted)
-                TextField("Поиск по названию (HEVC, IMAX...)", text: $quickFilterText)
+                TextField(L10n.t("Поиск по названию (HEVC, IMAX...)", "Filter by title (HEVC, IMAX...)", lang: lang), text: $quickFilterText)
                     .textFieldStyle(.plain)
                     .font(.system(size: 12.5))
             }
@@ -336,19 +338,19 @@ struct TorrentPickerView: View {
             if !availableResolutions.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
-                        Text("Качество (можно несколько)")
+                        Text(L10n.t("Качество (можно несколько)", "Quality (multi-select)", lang: lang))
                             .font(.system(size: 11.5, weight: .medium))
                             .foregroundStyle(Theme.textMuted)
                         Spacer()
                         if !selectedResolutions.isEmpty {
-                            Button("Любое") { store.savedFilters.resolutions.removeAll() }
+                            Button(L10n.t("Любое", "Any", lang: lang)) { store.savedFilters.resolutions.removeAll() }
                                 .buttonStyle(.plain)
                                 .font(.system(size: 11))
                                 .foregroundStyle(Theme.sky)
                         }
                     }
                     HStack(spacing: 6) {
-                        GlassPill(text: "Любое", isSelected: selectedResolutions.isEmpty) {
+                        GlassPill(text: L10n.t("Любое", "Any", lang: lang), isSelected: selectedResolutions.isEmpty) {
                             store.savedFilters.resolutions.removeAll()
                         }
                         ForEach(availableResolutions, id: \.self) { res in
@@ -367,10 +369,10 @@ struct TorrentPickerView: View {
 
             // Single voice + live seeders switches
             VStack(alignment: .leading, spacing: 8) {
-                Toggle("Только 1 озвучка (компактнее)", isOn: $store.savedFilters.singleVoiceOnly)
+                Toggle(L10n.t("Только 1 озвучка (компактнее)", "Single audio track only (smaller)", lang: lang), isOn: $store.savedFilters.singleVoiceOnly)
                     .toggleStyle(.switch)
                     .font(.system(size: 12.5))
-                Toggle("Скрыть без сидов", isOn: $store.savedFilters.hideZeroSeeders)
+                Toggle(L10n.t("Скрыть без сидов", "Hide 0 seeders", lang: lang), isOn: $store.savedFilters.hideZeroSeeders)
                     .toggleStyle(.switch)
                     .font(.system(size: 12.5))
             }
@@ -379,14 +381,14 @@ struct TorrentPickerView: View {
             HStack(spacing: 8) {
                 Picker("HDR", selection: $store.savedFilters.hdr) {
                     ForEach(HDRType.allCases, id: \.self) { h in
-                        Text(h == .any ? "HDR: любой" : h.rawValue).tag(h)
+                        Text(h == .any ? L10n.t("HDR: любой", "HDR: any", lang: lang) : h.localizedTitle(lang)).tag(h)
                     }
                 }
                 .labelsHidden()
 
-                Picker("Субтитры", selection: $store.savedFilters.subFilter) {
+                Picker(L10n.t("Субтитры", "Subtitles", lang: lang), selection: $store.savedFilters.subFilter) {
                     ForEach(SubtitleFilter.allCases, id: \.self) { s in
-                        Text(s == .any ? "Субтитры: любые" : s.rawValue).tag(s)
+                        Text(s == .any ? L10n.t("Субтитры: любые", "Subtitles: any", lang: lang) : s.localizedTitle(lang)).tag(s)
                     }
                 }
                 .labelsHidden()
@@ -396,12 +398,12 @@ struct TorrentPickerView: View {
             if !availableTrackers.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
-                        Text("Трекеры (можно несколько)")
+                        Text(L10n.t("Трекеры (можно несколько)", "Trackers (multi-select)", lang: lang))
                             .font(.system(size: 11.5, weight: .medium))
                             .foregroundStyle(Theme.textMuted)
                         Spacer()
                         if !selectedTrackers.isEmpty {
-                            Button("Все") { store.savedFilters.trackers.removeAll() }
+                            Button(L10n.t("Все", "All", lang: lang)) { store.savedFilters.trackers.removeAll() }
                                 .buttonStyle(.plain)
                                 .font(.system(size: 11))
                                 .foregroundStyle(Theme.sky)
@@ -429,19 +431,21 @@ struct TorrentPickerView: View {
             if !voiceCounts.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
-                        Text(selectedVoices.isEmpty ? "Озвучка (можно несколько)" : "Озвучка · выбрано \(selectedVoices.count)")
+                        Text(selectedVoices.isEmpty
+                             ? L10n.t("Озвучка (можно несколько)", "Audio / Voiceover (multi-select)", lang: lang)
+                             : L10n.t("Озвучка · выбрано \(selectedVoices.count)", "Audio · \(selectedVoices.count) selected", lang: lang))
                             .font(.system(size: 11.5, weight: .medium))
                             .foregroundStyle(Theme.textMuted)
                         Spacer()
                         if !selectedVoices.isEmpty {
-                            Button("Снять все") { store.savedFilters.voices.removeAll() }
+                            Button(L10n.t("Снять все", "Clear all", lang: lang)) { store.savedFilters.voices.removeAll() }
                                 .buttonStyle(.plain)
                                 .font(.system(size: 11))
                                 .foregroundStyle(Theme.sky)
                         }
                     }
 
-                    TextField("Найти студию или Оригинал...", text: $voiceSearchQuery)
+                    TextField(L10n.t("Найти студию или Оригинал...", "Search studio or Original...", lang: lang), text: $voiceSearchQuery)
                         .textFieldStyle(.plain)
                         .font(.system(size: 12))
                         .padding(.horizontal, 9)
@@ -494,7 +498,11 @@ struct TorrentPickerView: View {
             Image(systemName: "checkmark.circle.fill")
                 .font(.system(size: 12))
                 .foregroundStyle(Theme.mint)
-            Text("Выбрана серия \(ep.code) — нажмите на любую раздачу, чтобы скачать только её.")
+            Text(L10n.t(
+                "Выбрана серия \(ep.code) — нажмите на любую раздачу, чтобы скачать только её.",
+                "Episode \(ep.code) selected — click any release to watch or download just this episode.",
+                lang: lang
+            ))
                 .font(.system(size: 12.5))
                 .foregroundStyle(Theme.textSecondary)
             Spacer()
@@ -510,10 +518,10 @@ struct TorrentPickerView: View {
         Group {
             if filteredReleases.isEmpty {
                 VStack(spacing: 12) {
-                    Text("Нет раздач под выбранные фильтры")
+                    Text(L10n.t("Нет раздач под выбранные фильтры", "No releases match the active filters", lang: lang))
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(Theme.textPrimary)
-                    GlassPill(text: "Сбросить фильтры", isSelected: true) {
+                    GlassPill(text: L10n.t("Сбросить фильтры", "Reset filters", lang: lang), isSelected: true) {
                         resetFilters()
                     }
                 }
@@ -530,13 +538,13 @@ struct TorrentPickerView: View {
                             isExpanded: expandedTracksIDs.contains(release.id),
                             isLastUsed: isLast,
                             lastEpisodeLabel: isLast ? lastAct?.episodeLabel : nil,
+                            lang: lang,
                             onInspectFiles: {
                                 onInspectRelease(release)
                             },
                             onPlayOnline: {
                                 Task {
                                     if isSeries && requestedEpisode == nil {
-                                        // For multi-episode series without a picked episode, open episode picker so user can click Play on exact episode (or stream playlist from there)
                                         onInspectRelease(release)
                                     } else {
                                         let title = [mediaItem?.title, requestedEpisode?.code, requestedEpisode?.name]
@@ -546,7 +554,7 @@ struct TorrentPickerView: View {
                                             release: release,
                                             mediaItem: mediaItem,
                                             displayTitle: title.isEmpty ? nil : title,
-                                            selectionLabel: requestedEpisode?.code ?? "Онлайн",
+                                            selectionLabel: requestedEpisode?.code ?? L10n.t("Онлайн", "Online", lang: lang),
                                             seasonNumber: requestedEpisode?.seasonNumber,
                                             episodeNumber: requestedEpisode?.episodeNumber
                                         )
@@ -567,7 +575,7 @@ struct TorrentPickerView: View {
                             },
                             onCopyMagnet: {
                                 if store.launcher.copyMagnet(release) {
-                                    store.showToast("Magnet-ссылка скопирована", icon: "doc.on.doc")
+                                    store.showToast(L10n.t("Magnet-ссылка скопирована", "Magnet link copied", lang: lang), icon: "doc.on.doc")
                                 }
                             },
                             onOpenTracker: {
@@ -585,7 +593,7 @@ struct TorrentPickerView: View {
     private var loadingState: some View {
         HStack(spacing: 10) {
             ProgressView().controlSize(.small)
-            Text("Ищем раздачи...")
+            Text(L10n.t("Ищем раздачи...", "Searching releases...", lang: lang))
                 .font(.system(size: 13.5))
                 .foregroundStyle(Theme.textSecondary)
         }
@@ -601,14 +609,14 @@ struct TorrentPickerView: View {
                 .font(.system(size: 13))
                 .foregroundStyle(Theme.textSecondary)
             Spacer()
-            GlassPill(text: "Повторить", isSelected: true, action: onRetry)
+            GlassPill(text: L10n.t("Повторить", "Retry", lang: lang), isSelected: true, action: onRetry)
         }
         .padding(14)
         .liquidGlassRounded(14, clear: true)
     }
 
     private var emptyState: some View {
-        Text("Раздачи не найдены.")
+        Text(L10n.t("Раздачи не найдены.", "No releases found.", lang: lang))
             .font(.system(size: 13.5))
             .foregroundStyle(Theme.textSecondary)
             .padding(.vertical, 28)
@@ -634,6 +642,7 @@ private struct CompactReleaseRow: View {
     let isExpanded: Bool
     let isLastUsed: Bool
     let lastEpisodeLabel: String?
+    let lang: AppLanguage
     let onInspectFiles: () -> Void
     let onPlayOnline: () -> Void
     let onToggleTracks: () -> Void
@@ -656,9 +665,8 @@ private struct CompactReleaseRow: View {
 
     private var secondarySpecLine: String {
         var parts: [String] = []
-        if let season = release.seasonLabel {
-            if let ep = release.episodesLabel {
-                let epStr = ep.lowercased().contains("сер") ? ep : "серии \(ep)"
+        if let season = release.formattedSeasonLabel(for: lang) {
+            if let epStr = release.formattedEpisodesLabel(for: lang) {
                 parts.append("\(season) · \(epStr)")
             } else {
                 parts.append(season)
@@ -747,7 +755,7 @@ private struct CompactReleaseRow: View {
                         .monospacedDigit()
 
                     HStack(spacing: 7) {
-                        if let perEp = release.perEpisodeSizeFormatted {
+                        if let perEp = release.perEpisodeSizeFormatted(for: lang) {
                             Text(perEp)
                                 .font(.system(size: 11))
                                 .foregroundStyle(Theme.textMuted)
@@ -768,7 +776,7 @@ private struct CompactReleaseRow: View {
                 HStack(spacing: 7) {
                     if isMultiEpisodeRelease {
                         Button(action: onInspectFiles) {
-                            Text("Посмотреть серии")
+                            Text(L10n.t("Посмотреть серии", "Browse episodes", lang: lang))
                                 .font(.system(size: 12.5, weight: .medium))
                                 .foregroundStyle(.white)
                                 .padding(.horizontal, 13)
@@ -781,7 +789,7 @@ private struct CompactReleaseRow: View {
                             HStack(spacing: 5) {
                                 Image(systemName: "play.fill")
                                     .font(.system(size: 10.5))
-                                Text("Смотреть")
+                                Text(L10n.t("Смотреть", "Watch", lang: lang))
                                     .font(.system(size: 12.5, weight: .semibold))
                             }
                             .foregroundStyle(Color.black.opacity(0.92))
@@ -791,13 +799,13 @@ private struct CompactReleaseRow: View {
                         }
                         .buttonStyle(.plain)
                         .disabled(!release.hasDownloadTarget)
-                        .help("Смотреть онлайн в плеере")
+                        .help(L10n.t("Смотреть онлайн в плеере", "Stream online in video player", lang: lang))
 
                         Button(action: onDownload) {
                             HStack(spacing: 4) {
                                 Image(systemName: "arrow.down")
                                     .font(.system(size: 10.5, weight: .bold))
-                                Text("Скачать")
+                                Text(L10n.t("Скачать", "Download", lang: lang))
                                     .font(.system(size: 12.5, weight: .medium))
                             }
                             .foregroundStyle(.white)
@@ -807,7 +815,7 @@ private struct CompactReleaseRow: View {
                         }
                         .buttonStyle(.plain)
                         .disabled(!release.hasDownloadTarget)
-                        .help("Отправить раздачу в торрент-клиент")
+                        .help(L10n.t("Отправить раздачу в торрент-клиент", "Send release to torrent client", lang: lang))
                     }
 
                     Menu {
@@ -815,22 +823,24 @@ private struct CompactReleaseRow: View {
                         Divider()
                         if !isMultiEpisodeRelease {
                             Button { onInspectFiles() } label: {
-                                Label("Файлы раздачи", systemImage: "doc.text")
+                                Label(L10n.t("Файлы раздачи", "Inspect files", lang: lang), systemImage: "doc.text")
                             }
                         }
                         if hasTracksInfo {
                             Button {
                                 onToggleTracks()
                             } label: {
-                                Label(isExpanded ? "Скрыть дорожки" : "Дорожки MediaInfo", systemImage: "waveform.path")
+                                Label(isExpanded
+                                      ? L10n.t("Скрыть дорожки", "Hide tracks", lang: lang)
+                                      : L10n.t("Дорожки MediaInfo", "MediaInfo tracks", lang: lang), systemImage: "waveform.path")
                             }
                         }
                         Button { onCopyMagnet() } label: {
-                            Label("Копировать magnet", systemImage: "link")
+                            Label(L10n.t("Копировать magnet", "Copy magnet", lang: lang), systemImage: "link")
                         }
                         if release.detailsUrl != nil {
                             Button { onOpenTracker() } label: {
-                                Label("Открыть на трекере", systemImage: "safari")
+                                Label(L10n.t("Открыть на трекере", "Open on tracker", lang: lang), systemImage: "safari")
                             }
                         }
                     } label: {
@@ -860,7 +870,7 @@ private struct CompactReleaseRow: View {
                         .padding(.bottom, 2)
                     ForEach(Array(release.audioTracks.enumerated()), id: \.offset) { idx, track in
                         HStack(spacing: 8) {
-                            Text(idx == 0 ? "АУДИО" : "")
+                            Text(idx == 0 ? L10n.t("АУДИО", "AUDIO", lang: lang) : "")
                                 .font(.system(size: 10, weight: .semibold))
                                 .foregroundStyle(Theme.textMuted)
                                 .frame(width: 60, alignment: .leading)

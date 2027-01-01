@@ -11,7 +11,10 @@ struct ToastMessage: Identifiable, Equatable {
 @MainActor
 final class AppStore: ObservableObject {
     @Published var settings: AppSettings {
-        didSet { save(settings, to: settingsURL) }
+        didSet {
+            L10n.current = settings.language
+            save(settings, to: settingsURL)
+        }
     }
     @Published var bookmarks: [BookmarkItem] {
         didSet { save(bookmarks, to: bookmarksURL) }
@@ -47,7 +50,9 @@ final class AppStore: ObservableObject {
         self.baseDir = appSupport.appendingPathComponent("KinoDrop", isDirectory: true)
         try? FileManager.default.createDirectory(at: baseDir, withIntermediateDirectories: true)
 
-        self.settings = Self.load(AppSettings.self, from: baseDir.appendingPathComponent("settings.json")) ?? AppSettings()
+        let loadedSettings = Self.load(AppSettings.self, from: baseDir.appendingPathComponent("settings.json")) ?? AppSettings()
+        self.settings = loadedSettings
+        L10n.current = loadedSettings.language
         self.bookmarks = Self.load([BookmarkItem].self, from: baseDir.appendingPathComponent("bookmarks.json")) ?? []
         self.recentMedia = Self.load([MediaItem].self, from: baseDir.appendingPathComponent("recent_media.json")) ?? []
         self.lastActivityByMedia = Self.load([String: LastMediaActivity].self, from: baseDir.appendingPathComponent("last_activity.json")) ?? [:]
@@ -88,7 +93,9 @@ final class AppStore: ObservableObject {
             let msg: String
             if let custom = customMagnet, !custom.isEmpty {
                 try await launcher.launchMagnet(custom, settings: settings)
-                msg = selectionLabel != nil ? "Отправлено (\(selectionLabel!))" : "Отправлено в торрент-клиент"
+                msg = selectionLabel != nil
+                    ? L10n.t("Отправлено (\(selectionLabel!))", "Sent (\(selectionLabel!))", lang: settings.language)
+                    : L10n.t("Отправлено в торрент-клиент", "Sent to torrent client", lang: settings.language)
             } else {
                 msg = try await launcher.launch(release: release, settings: settings)
             }
@@ -124,7 +131,7 @@ final class AppStore: ObservableObject {
            let appURL = TorrentLauncher.resolvedTorrentAppURL(settings: settings),
            TorrentLauncher.supportsDirectHTTPDownload(appURL: appURL) {
             let appName = appURL.deletingPathExtension().lastPathComponent
-            showToast("Готовим загрузку выбранных серий...", icon: "arrow.down.circle.fill")
+            showToast(L10n.t("Готовим загрузку выбранных серий...", "Preparing selected episodes...", lang: settings.language), icon: "arrow.down.circle.fill")
             do {
                 let pairs = selectedEntries.map { (indexZeroBased: $0.index, fileName: $0.fileName) }
                 let urls = try await torrServer.resolveDirectFileURLs(
@@ -147,10 +154,10 @@ final class AppStore: ObservableObject {
                     episodeLabel: primaryEntry?.episodeBadge ?? selectionLabel
                 )
                 let labelText = selectionLabel.map { " (\($0))" } ?? ""
-                showToast("Отправлено в \(appName)\(labelText)", icon: "arrow.down.circle.fill")
+                showToast(L10n.t("Отправлено в \(appName)\(labelText)", "Sent to \(appName)\(labelText)", lang: settings.language), icon: "arrow.down.circle.fill")
                 return
             } catch {
-                showToast("Не удалось через TorrServer: \(error.localizedDescription)", icon: "exclamationmark.triangle.fill", isError: true)
+                showToast(L10n.t("Не удалось через TorrServer: \(error.localizedDescription)", "TorrServer failed: \(error.localizedDescription)", lang: settings.language), icon: "exclamationmark.triangle.fill", isError: true)
                 return
             }
         }
@@ -204,7 +211,7 @@ final class AppStore: ObservableObject {
     ) async {
         guard activeStreamingKey == nil else { return }
         activeStreamingKey = Self.streamingKey(releaseId: release.id, fileIndex: fileIndexZeroBased)
-        streamingStatus = "Подключаемся к TorrServer…"
+        streamingStatus = L10n.t("Подключаемся к TorrServer…", "Connecting to TorrServer…", lang: settings.language)
         toast = nil
         defer {
             activeStreamingKey = nil
@@ -225,7 +232,7 @@ final class AppStore: ObservableObject {
                     }
                 }
             )
-            let epLabel = (selectionLabel == "Онлайн") ? nil : selectionLabel
+            let epLabel = (selectionLabel == "Онлайн" || selectionLabel == "Online") ? nil : selectionLabel
             recordActivity(
                 mediaItem: mediaItem,
                 release: release,
@@ -236,8 +243,9 @@ final class AppStore: ObservableObject {
                 episodeLabel: epLabel
             )
             let effectivePath = settings.preferredPlayerAppPath.isEmpty ? TorrServerManager.autoDetectPlayerPath() : settings.preferredPlayerAppPath
-            let playerName = (effectivePath as NSString).deletingPathExtension.components(separatedBy: "/").last ?? "плеере"
-            showToast("Открыто в \(playerName)", icon: "play.circle.fill")
+            let fallbackName = L10n.t("плеере", "player", lang: settings.language)
+            let playerName = (effectivePath as NSString).deletingPathExtension.components(separatedBy: "/").last ?? fallbackName
+            showToast(L10n.t("Открыто в \(playerName)", "Opened in \(playerName)", lang: settings.language), icon: "play.circle.fill")
         } catch {
             showToast(error.localizedDescription, icon: "exclamationmark.triangle.fill", isError: true)
         }
@@ -246,7 +254,7 @@ final class AppStore: ObservableObject {
     func playPlaylistOnline(release: TorrentRelease, mediaItem: MediaItem?) async {
         guard activeStreamingKey == nil else { return }
         activeStreamingKey = "\(release.id)#playlist"
-        streamingStatus = "Готовим плейлист…"
+        streamingStatus = L10n.t("Готовим плейлист…", "Preparing playlist…", lang: settings.language)
         toast = nil
         defer {
             activeStreamingKey = nil
@@ -265,7 +273,7 @@ final class AppStore: ObservableObject {
                 }
             )
             recordActivity(mediaItem: mediaItem, release: release)
-            showToast("Плейлист открыт в плеере", icon: "play.circle.fill")
+            showToast(L10n.t("Плейлист открыт в плеере", "Playlist opened in player", lang: settings.language), icon: "play.circle.fill")
         } catch {
             showToast(error.localizedDescription, icon: "exclamationmark.triangle.fill", isError: true)
         }
