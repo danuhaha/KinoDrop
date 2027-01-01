@@ -440,11 +440,30 @@ struct TorrentFilesOverlay: View {
     // MARK: - States
 
     private var loadingView: some View {
-        VStack(spacing: 12) {
-            ProgressView().controlSize(.regular)
-            Text(L10n.t("Загружаем список серий...", "Loading episodes...", lang: lang))
-                .font(.system(size: 13.5))
-                .foregroundStyle(Theme.textSecondary)
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                SkeletonCapsule(width: 92, height: 24)
+                Spacer()
+                SkeletonBar(width: 112, height: 11, opacity: 0.065)
+                    .skeletonWave()
+                    .clipShape(Capsule())
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 12)
+
+            Divider().background(Theme.border)
+
+            ScrollView {
+                VStack(spacing: 2) {
+                    let widths: [CGFloat] = [230, 190, 260, 210, 245, 180, 225, 205, 240]
+                    ForEach(Array(widths.enumerated()), id: \.offset) { idx, w in
+                        FileRowSkeleton(titleWidth: w, index: idx)
+                    }
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+            }
+            .allowsHitTesting(false)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }

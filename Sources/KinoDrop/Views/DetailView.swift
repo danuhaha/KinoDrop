@@ -6,6 +6,7 @@ struct DetailView: View {
     let item: MediaItem
 
     @State private var detail: MediaDetail?
+    @State private var isLoadingDetail = true
     @State private var releases: [TorrentRelease] = []
     @State private var isLoadingTorrents = true
     @State private var torrentError: String?
@@ -46,8 +47,12 @@ struct DetailView: View {
                         heroBackdropSection
 
                         VStack(alignment: .leading, spacing: 26) {
-                            if displayItem.kind == .tv, let seasonNum = activeSeasonForEpisodes {
-                                episodesShelf(seasonNumber: seasonNum, scrollProxy: proxy)
+                            if displayItem.kind == .tv {
+                                if let seasonNum = activeSeasonForEpisodes {
+                                    episodesShelf(seasonNumber: seasonNum, scrollProxy: proxy)
+                                } else if isLoadingDetail {
+                                    episodesShelfSkeleton
+                                }
                             }
 
                             TorrentPickerView(
@@ -72,6 +77,8 @@ struct DetailView: View {
 
                             if let cast = detail?.cast, !cast.isEmpty {
                                 castSection(cast)
+                            } else if isLoadingDetail && detail == nil {
+                                castSectionSkeleton
                             }
                         }
                         .padding(.horizontal, 36)
@@ -108,6 +115,9 @@ struct DetailView: View {
         .onChange(of: selectedSeason) { _, newVal in
             if let s = newVal, s > 0 {
                 selectedEpisode = nil
+                if episodesBySeason[s] == nil {
+                    loadingEpisodesSeason = s
+                }
                 Task { await loadEpisodesIfNeeded(season: s) }
             }
         }
@@ -173,6 +183,8 @@ struct DetailView: View {
                         .font(.system(size: 11.5, weight: .semibold))
                         .tracking(1.1)
                         .foregroundStyle(Theme.textSecondary)
+                        .lineLimit(1)
+                        .frame(height: 15, alignment: .leading)
 
                     Text(displayItem.title)
                         .font(.system(size: 40, weight: .bold))
@@ -212,6 +224,10 @@ struct DetailView: View {
                                     .padding(.vertical, 5)
                                     .liquidGlassCapsule(clear: true)
                             }
+                        } else if isLoadingDetail {
+                            SkeletonCapsule(width: 72, height: 24, delay: 0.0)
+                            SkeletonCapsule(width: 86, height: 24, delay: 0.08)
+                            SkeletonCapsule(width: 64, height: 24, delay: 0.16)
                         }
 
                         if let imdb = detail?.imdbId, !imdb.isEmpty {
@@ -228,8 +244,11 @@ struct DetailView: View {
                                     .liquidGlassCapsule(interactive: true, clear: true)
                             }
                             .buttonStyle(.plain)
+                        } else if isLoadingDetail && detail == nil {
+                            SkeletonCapsule(width: 58, height: 24, delay: 0.24)
                         }
                     }
+                    .frame(height: 26)
 
                     if !displayItem.overview.isEmpty {
                         Text(displayItem.overview)
@@ -243,6 +262,14 @@ struct DetailView: View {
                                     showFullOverview.toggle()
                                 }
                             }
+                    } else if isLoadingDetail {
+                        VStack(alignment: .leading, spacing: 8) {
+                            SkeletonBar(width: 560, height: 12, opacity: 0.08)
+                            SkeletonBar(width: 510, height: 12, opacity: 0.07)
+                            SkeletonBar(width: 340, height: 12, opacity: 0.055)
+                        }
+                        .skeletonWave()
+                        .padding(.vertical, 2)
                     }
 
                     let bookmarked = store.isBookmarked(displayItem)
@@ -300,6 +327,9 @@ struct DetailView: View {
                                 ) {
                                     selectedSeason = s.seasonNumber
                                     selectedEpisode = nil
+                                    if episodesBySeason[s.seasonNumber] == nil {
+                                        loadingEpisodesSeason = s.seasonNumber
+                                    }
                                     Task { await loadEpisodesIfNeeded(season: s.seasonNumber) }
                                 }
                             }
@@ -323,9 +353,18 @@ struct DetailView: View {
                     .foregroundStyle(Theme.textSecondary)
                 }
             }
+            .frame(height: 34)
 
             if loadingEpisodesSeason == seasonNumber && episodes.isEmpty {
-                ProgressView().controlSize(.small).padding(.vertical, 8)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 14) {
+                        ForEach(0..<6, id: \.self) { idx in
+                            EpisodeCardSkeleton(index: idx)
+                        }
+                    }
+                    .padding(.vertical, 2)
+                }
+                .frame(height: 141)
             } else if !episodes.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 14) {
@@ -394,14 +433,16 @@ struct DetailView: View {
                                         .font(.system(size: 12.5, weight: isChosen ? .semibold : .medium))
                                         .foregroundStyle(isChosen ? .white : Theme.textPrimary)
                                         .lineLimit(1)
+                                        .frame(height: 16, alignment: .leading)
                                 }
-                                .frame(width: 204)
+                                .frame(width: 204, height: 137, alignment: .top)
                             }
                             .buttonStyle(.plain)
                         }
                     }
                     .padding(.vertical, 2)
                 }
+                .frame(height: 141)
             }
         }
     }
@@ -443,20 +484,75 @@ struct DetailView: View {
                     }
                 }
             }
+            .frame(height: 46)
+        }
+    }
+
+    private var episodesShelfSkeleton: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .center, spacing: 10) {
+                Text(L10n.t("Серии", "Episodes", lang: lang))
+                    .font(.system(size: 18, weight: .bold))
+                    .foregroundStyle(.white)
+
+                HStack(spacing: 5) {
+                    SkeletonCapsule(width: 54, height: 28, delay: 0.0)
+                    SkeletonCapsule(width: 54, height: 28, delay: 0.08)
+                    SkeletonCapsule(width: 54, height: 28, delay: 0.16)
+                }
+                Spacer()
+            }
+            .frame(height: 34)
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 14) {
+                    ForEach(0..<6, id: \.self) { idx in
+                        EpisodeCardSkeleton(index: idx)
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+            .frame(height: 141)
+        }
+    }
+
+    private var castSectionSkeleton: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(L10n.t("В ролях", "Cast", lang: lang))
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(Theme.textSecondary)
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 12) {
+                    let widths: [CGFloat] = [92, 108, 82, 98, 88, 104, 76]
+                    ForEach(Array(widths.enumerated()), id: \.offset) { idx, w in
+                        CastPillSkeleton(nameWidth: w, index: idx)
+                    }
+                }
+            }
+            .frame(height: 46)
         }
     }
 
     // MARK: - Data Loading
 
     private func loadAll() async {
+        isLoadingDetail = true
         isLoadingTorrents = true
         torrentError = nil
 
         do {
             let fetched = try await store.tmdb.fetchDetail(for: item, settings: store.settings)
-            self.detail = fetched
             if fetched.item.kind == .tv, let firstSeason = fetched.seasons.first?.seasonNumber {
+                if episodesBySeason[firstSeason] == nil {
+                    self.loadingEpisodesSeason = firstSeason
+                }
+                self.detail = fetched
+                self.isLoadingDetail = false
                 Task { await loadEpisodesIfNeeded(season: firstSeason) }
+            } else {
+                self.detail = fetched
+                self.isLoadingDetail = false
             }
         } catch {
             self.detail = MediaDetail(
@@ -473,6 +569,7 @@ struct DetailView: View {
                 countries: [],
                 englishTitle: nil
             )
+            self.isLoadingDetail = false
         }
 
         await loadTorrents()

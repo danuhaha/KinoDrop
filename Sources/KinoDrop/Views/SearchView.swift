@@ -356,6 +356,13 @@ struct SearchView: View {
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 60)
+            } else if isSearching && results.isEmpty {
+                VStack(spacing: 12) {
+                    ProgressView()
+                        .controlSize(.regular)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 90)
             } else if results.isEmpty && !isSearching {
                 VStack(spacing: 14) {
                     Text(L10n.t("В каталоге TMDB ничего не найдено", "Nothing found in TMDB catalog", lang: lang))

@@ -225,11 +225,22 @@ struct TorrentPickerView: View {
                         }
                         .padding(.vertical, 2)
                     }
+                } else if isSeries && isLoading {
+                    HStack(spacing: 5) {
+                        SkeletonCapsule(width: 46, height: 28, delay: 0.0)
+                        SkeletonCapsule(width: 54, height: 28, delay: 0.08)
+                        SkeletonCapsule(width: 54, height: 28, delay: 0.16)
+                    }
                 }
 
                 Spacer()
 
-                if !releases.isEmpty {
+                if isLoading && releases.isEmpty {
+                    HStack(spacing: 8) {
+                        SkeletonCapsule(width: 88, height: 30, delay: 0.1)
+                        SkeletonCapsule(width: 118, height: 30, delay: 0.18)
+                    }
+                } else if !releases.isEmpty {
                     let filtersWord = L10n.t("Фильтры", "Filters", lang: lang)
                     Button {
                         showFiltersPopover.toggle()
@@ -282,6 +293,7 @@ struct TorrentPickerView: View {
                     .fixedSize()
                 }
             }
+            .frame(height: 34)
 
             if isLoading {
                 loadingState
@@ -610,13 +622,12 @@ struct TorrentPickerView: View {
     // MARK: - States
 
     private var loadingState: some View {
-        HStack(spacing: 10) {
-            ProgressView().controlSize(.small)
-            Text(L10n.t("Ищем раздачи...", "Searching releases...", lang: lang))
-                .font(.system(size: 13.5))
-                .foregroundStyle(Theme.textSecondary)
+        VStack(spacing: 7) {
+            let widths: [CGFloat] = [250, 195, 280, 220, 240, 185]
+            ForEach(Array(widths.enumerated()), id: \.offset) { idx, w in
+                ReleaseRowSkeleton(isSeries: isSeries, headlineWidth: w, index: idx)
+            }
         }
-        .padding(.vertical, 24)
     }
 
     private func errorState(_ msg: String) -> some View {
@@ -874,6 +885,8 @@ private struct CompactReleaseRow: View {
                     .fixedSize()
                 }
             }
+            .frame(height: 34)
+            .frame(height: 38)
             .padding(.horizontal, 15)
             .padding(.vertical, 12)
             .contentShape(Rectangle())
