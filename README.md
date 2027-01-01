@@ -53,7 +53,7 @@ xattr -cr /Applications/KinoDrop.app
 
 - **Mac на Apple Silicon** с **macOS 14** или новее.
 - **Для просмотра онлайн:** любойвидеоплеер с поддержкой MKV — [IINA](https://iina.io) или [VLC](https://www.videolan.org) (определяются автоматически).
-- **Для скачивания (`↓`):** любой торрент-клиент или менеджер загрузок — [qBittorrent](https://www.qbittorrent.org), [Free Download Manager](https://www.freedownloadmanager.org) или [Transmission](https://transmissionbt.com).
+- **Для скачивания:** любой торрент-клиент или менеджер загрузок — [qBittorrent](https://www.qbittorrent.org), [Free Download Manager](https://www.freedownloadmanager.org) или [Transmission](https://transmissionbt.com).
 
 ## VPN и торренты
 
