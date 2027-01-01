@@ -34,6 +34,7 @@ struct SearchView: View {
     @State private var rawInspectingRelease: TorrentRelease? = nil
     @State private var isLoadingRaw = false
     @State private var rawError: String?
+    @State private var isClearRecentHovered = false
 
     @FocusState private var isSearchFieldFocused: Bool
 
@@ -98,9 +99,8 @@ struct SearchView: View {
                     .animation(.easeInOut(duration: 0.22), value: rawMode)
                 }
                 .padding(.horizontal, 36)
-                .padding(.top, isQueryEmpty ? 124 : 78)
+                .padding(.top, 78)
                 .padding(.bottom, 52)
-                .animation(.spring(response: 0.46, dampingFraction: 0.86), value: isQueryEmpty)
             }
 
             if let rel = rawInspectingRelease {
@@ -139,27 +139,14 @@ struct SearchView: View {
     // MARK: - Smoothly Animated Liquid Glass Search Hero
 
     private var searchHero: some View {
-        VStack(spacing: 16) {
-            if isQueryEmpty {
-                VStack(spacing: 8) {
-                    Text("KinoDrop")
-                        .font(.system(size: 38, weight: .bold))
-                        .foregroundStyle(.white)
-                    Text("Найдите фильм или сериал, выберите нужную серию и озвучку — без лишнего.")
-                        .font(.system(size: 14.5))
-                        .foregroundStyle(Theme.textSecondary)
-                }
-                .padding(.bottom, 4)
-                .transition(.opacity.combined(with: .scale(scale: 0.94, anchor: .top)).combined(with: .offset(y: -10)))
-            }
-
+        VStack(spacing: 14) {
             // Floating Liquid Glass Search Capsule — smoothly expands width on typing!
             HStack(spacing: 12) {
                 Image(systemName: "magnifyingglass")
                     .font(.system(size: 17, weight: .medium))
                     .foregroundStyle(isSearchFieldFocused ? .white : Theme.textMuted)
 
-                TextField("Сопрано, Интерстеллар, Разделение...", text: $query)
+                TextField("", text: $query)
                     .textFieldStyle(.plain)
                     .font(.system(size: 17, weight: .regular))
                     .foregroundStyle(.white)
@@ -266,37 +253,48 @@ struct SearchView: View {
                                 .frame(width: 162)
                             }
                         }
-                        .padding(.vertical, 4)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 12)
                     }
+                    .padding(.horizontal, -12)
+                    .padding(.vertical, -8)
                 }
             }
 
             if !store.recentMedia.isEmpty {
                 VStack(alignment: .leading, spacing: 14) {
-                    HStack {
+                    HStack(spacing: 10) {
                         Text("Недавно искали")
                             .font(.system(size: 18, weight: .bold))
                             .foregroundStyle(Theme.textPrimary)
 
-                        Spacer()
-
                         Button {
                             withAnimation(.easeInOut(duration: 0.2)) {
+                                isClearRecentHovered = false
                                 store.clearRecentMedia()
                             }
                         } label: {
                             HStack(spacing: 5) {
-                                Image(systemName: "trash")
-                                    .font(.system(size: 11))
-                                Text("Очистить")
-                                    .font(.system(size: 12.5, weight: .medium))
+                                Image(systemName: "xmark")
+                                    .font(.system(size: 10.5, weight: .semibold))
+                                if isClearRecentHovered {
+                                    Text("Очистить")
+                                        .font(.system(size: 12, weight: .medium))
+                                        .transition(.opacity)
+                                }
                             }
-                            .foregroundStyle(Theme.textSecondary)
-                            .padding(.horizontal, 11)
-                            .padding(.vertical, 5.5)
+                            .foregroundStyle(isClearRecentHovered ? .white : Theme.textSecondary)
+                            .padding(.horizontal, isClearRecentHovered ? 10 : 7)
+                            .frame(height: 24)
                             .liquidGlassCapsule(interactive: true, clear: true)
                         }
                         .buttonStyle(.plain)
+                        .onHover { hovering in
+                            withAnimation(.spring(response: 0.24, dampingFraction: 0.86)) {
+                                isClearRecentHovered = hovering
+                            }
+                        }
+                        .help("Очистить историю поиска")
                     }
 
                     ScrollView(.horizontal, showsIndicators: false) {
@@ -314,8 +312,11 @@ struct SearchView: View {
                                 .frame(width: 162)
                             }
                         }
-                        .padding(.vertical, 4)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 12)
                     }
+                    .padding(.horizontal, -12)
+                    .padding(.vertical, -8)
                 }
             }
         }

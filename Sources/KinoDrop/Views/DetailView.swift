@@ -18,10 +18,6 @@ struct DetailView: View {
 
     // Floating Liquid Glass File/Episode Picker Overlay (guaranteed close via X, click outside, or Esc!)
     @State private var inspectingRelease: TorrentRelease? = nil
-
-    @State private var showCustomQuery = false
-    @State private var customQueryText = ""
-    @State private var activeCustomQuery: String? = nil
     @State private var showFullOverview = false
 
     private var displayItem: MediaItem { detail?.item ?? item }
@@ -45,13 +41,9 @@ struct DetailView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
-                        heroBackdropSection(scrollProxy: proxy)
+                        heroBackdropSection
 
                         VStack(alignment: .leading, spacing: 26) {
-                            if showCustomQuery {
-                                customQueryBar
-                            }
-
                             if displayItem.kind == .tv, let seasonNum = activeSeasonForEpisodes {
                                 episodesShelf(seasonNumber: seasonNum, scrollProxy: proxy)
                             }
@@ -71,7 +63,7 @@ struct DetailView: View {
                                     }
                                 },
                                 onRetry: {
-                                    Task { await loadTorrents(customQuery: activeCustomQuery) }
+                                    Task { await loadTorrents() }
                                 }
                             )
                             .id("torrents-anchor")
@@ -120,7 +112,7 @@ struct DetailView: View {
 
     // MARK: - Full-Bleed Hero
 
-    private func heroBackdropSection(scrollProxy: ScrollViewProxy) -> some View {
+    private var heroBackdropSection: some View {
         ZStack(alignment: .bottomLeading) {
             GeometryReader { geo in
                 CachedAsyncImage(
@@ -250,71 +242,27 @@ struct DetailView: View {
                             }
                     }
 
-                    LiquidGlassGroup(spacing: 10) {
-                        HStack(spacing: 10) {
-                            Button {
-                                withAnimation(.easeInOut(duration: 0.35)) {
-                                    scrollProxy.scrollTo("torrents-anchor", anchor: .top)
-                                }
-                            } label: {
-                                HStack(spacing: 7) {
-                                    Image(systemName: "arrow.down.circle.fill")
-                                        .font(.system(size: 14))
-                                    Text(isLoadingTorrents ? "Ищем раздачи..." : "Выбрать раздачу (\(releases.count))")
-                                        .font(.system(size: 13.5, weight: .semibold))
-                                }
-                                .foregroundStyle(Color.black.opacity(0.92))
-                                .padding(.horizontal, 18)
-                                .padding(.vertical, 10)
-                                .background(Capsule().fill(Color.white))
-                            }
-                            .buttonStyle(.plain)
-
-                            let bookmarked = store.isBookmarked(displayItem)
-                            Button {
-                                store.toggleBookmark(displayItem)
-                            } label: {
-                                Image(systemName: bookmarked ? "bookmark.fill" : "bookmark")
-                                    .font(.system(size: 14, weight: .medium))
-                                    .foregroundStyle(.white)
-                                    .frame(width: 40, height: 40)
-                                    .liquidGlassCircle(interactive: true)
-                            }
-                            .buttonStyle(.plain)
-                            .help(bookmarked ? "Убрать из закладок" : "В закладки")
-
-                            let watched = store.isWatched(displayItem)
-                            Button {
-                                store.toggleBookmarkWatched(displayItem)
-                                store.showToast(watched ? "Снята отметка просмотра" : "Отмечено как просмотренное", icon: "checkmark.circle.fill")
-                            } label: {
-                                Image(systemName: watched ? "checkmark.circle.fill" : "checkmark")
-                                    .font(.system(size: 14, weight: .medium))
-                                    .foregroundStyle(watched ? Theme.mint : .white)
-                                    .frame(width: 40, height: 40)
-                                    .liquidGlassCircle(interactive: true)
-                            }
-                            .buttonStyle(.plain)
-                            .help(watched ? "Просмотрено" : "Отметить просмотренным")
-
-                            Button {
-                                if customQueryText.isEmpty {
-                                    customQueryText = displayItem.title
-                                }
-                                withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
-                                    showCustomQuery.toggle()
-                                }
-                            } label: {
-                                Image(systemName: "magnifyingglass")
-                                    .font(.system(size: 14, weight: .medium))
-                                    .foregroundStyle(.white)
-                                    .frame(width: 40, height: 40)
-                                    .liquidGlassCircle(interactive: true)
-                            }
-                            .buttonStyle(.plain)
-                            .help("Уточнить запрос для парсера")
+                    let bookmarked = store.isBookmarked(displayItem)
+                    Button {
+                        store.toggleBookmark(displayItem)
+                    } label: {
+                        HStack(spacing: 7) {
+                            Image(systemName: bookmarked ? "bookmark.fill" : "bookmark")
+                                .font(.system(size: 13.5, weight: .semibold))
+                            Text(bookmarked ? "В закладках" : "Сохранить в закладки")
+                                .font(.system(size: 13.5, weight: .semibold))
                         }
+                        .foregroundStyle(bookmarked ? Color.black.opacity(0.92) : .white)
+                        .padding(.horizontal, 18)
+                        .padding(.vertical, 10)
+                        .background {
+                            if bookmarked {
+                                Capsule().fill(Color.white)
+                            }
+                        }
+                        .liquidGlassCapsule(interactive: true, clear: !bookmarked)
                     }
+                    .buttonStyle(.plain)
                     .padding(.top, 6)
                 }
             }
@@ -453,37 +401,6 @@ struct DetailView: View {
         }
     }
 
-    private var customQueryBar: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "magnifyingglass")
-                .foregroundStyle(Theme.textMuted)
-            TextField("Уточнить запрос для парсера...", text: $customQueryText)
-                .textFieldStyle(.plain)
-                .font(.system(size: 13.5))
-                .foregroundStyle(.white)
-                .onSubmit {
-                    activeCustomQuery = customQueryText
-                    Task { await loadTorrents(customQuery: activeCustomQuery) }
-                }
-
-            GlassPill(text: "Искать", isSelected: true) {
-                activeCustomQuery = customQueryText
-                Task { await loadTorrents(customQuery: activeCustomQuery) }
-            }
-
-            if activeCustomQuery != nil {
-                GlassPill(text: "Авто") {
-                    activeCustomQuery = nil
-                    customQueryText = displayItem.title
-                    Task { await loadTorrents(customQuery: nil) }
-                }
-            }
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-        .liquidGlassCapsule()
-    }
-
     private func castSection(_ cast: [CastMember]) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("В ролях")
@@ -553,7 +470,7 @@ struct DetailView: View {
             )
         }
 
-        await loadTorrents(customQuery: activeCustomQuery)
+        await loadTorrents()
     }
 
     private func loadEpisodesIfNeeded(season: Int) async {
@@ -567,7 +484,7 @@ struct DetailView: View {
         }
     }
 
-    private func loadTorrents(customQuery: String?) async {
+    private func loadTorrents() async {
         guard let currentDetail = detail else { return }
         isLoadingTorrents = true
         torrentError = nil
@@ -575,7 +492,7 @@ struct DetailView: View {
         do {
             let found = try await store.parser.searchTorrents(
                 for: currentDetail,
-                customQuery: customQuery,
+                customQuery: nil,
                 settings: store.settings
             )
             self.releases = found

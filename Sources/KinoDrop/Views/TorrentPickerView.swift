@@ -276,6 +276,7 @@ struct TorrentPickerView: View {
                         .liquidGlassCapsule(interactive: true, clear: true)
                     }
                     .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
                     .fixedSize()
                 }
             }
@@ -607,7 +608,7 @@ struct TorrentPickerView: View {
     }
 
     private var emptyState: some View {
-        Text("Раздачи не найдены — нажмите на лупу в карточке выше, чтобы уточнить запрос.")
+        Text("Раздачи не найдены.")
             .font(.system(size: 13.5))
             .foregroundStyle(Theme.textSecondary)
             .padding(.vertical, 28)
@@ -672,6 +673,16 @@ private struct CompactReleaseRow: View {
 
     private var hasTracksInfo: Bool {
         !release.audioTracks.isEmpty || !release.subtitleTracks.isEmpty || release.videoTrack != nil
+    }
+
+    private var isMultiEpisodeRelease: Bool {
+        isSeries || !release.seasons.isEmpty || !(release.episodesLabel ?? "").isEmpty
+    }
+
+    private var truncatedMenuTitle: String {
+        let maxLen = 46
+        guard release.title.count > maxLen else { return release.title }
+        return String(release.title.prefix(maxLen - 1)).trimmingCharacters(in: .whitespaces) + "…"
     }
 
     var body: some View {
@@ -753,55 +764,60 @@ private struct CompactReleaseRow: View {
                 }
                 .frame(minWidth: 100, alignment: .trailing)
 
-                // Actions: Play Online + Episodes/Files + Download + More
+                // Actions: single button for series, Play + Download for single-file movies, plus clean ellipsis menu
                 HStack(spacing: 7) {
-                    Button(action: onPlayOnline) {
-                        HStack(spacing: 5) {
-                            Image(systemName: "play.fill")
-                                .font(.system(size: 10.5))
-                            if !isSeries {
+                    if isMultiEpisodeRelease {
+                        Button(action: onInspectFiles) {
+                            Text("Посмотреть серии")
+                                .font(.system(size: 12.5, weight: .medium))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 13)
+                                .padding(.vertical, 7)
+                                .liquidGlassCapsule(interactive: true, clear: true)
+                        }
+                        .buttonStyle(.plain)
+                    } else {
+                        Button(action: onPlayOnline) {
+                            HStack(spacing: 5) {
+                                Image(systemName: "play.fill")
+                                    .font(.system(size: 10.5))
                                 Text("Смотреть")
                                     .font(.system(size: 12.5, weight: .semibold))
                             }
+                            .foregroundStyle(Color.black.opacity(0.92))
+                            .padding(.horizontal, 13)
+                            .padding(.vertical, 7)
+                            .background(Capsule().fill(release.hasDownloadTarget ? Color.white : Color.white.opacity(0.25)))
                         }
-                        .foregroundStyle(Color.black.opacity(0.92))
-                        .padding(.horizontal, isSeries ? 10 : 13)
-                        .padding(.vertical, 7)
-                        .background(Capsule().fill(release.hasDownloadTarget ? Color.white : Color.white.opacity(0.25)))
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(!release.hasDownloadTarget)
-                    .help(isSeries ? "Выбрать серию и смотреть онлайн" : "Смотреть онлайн в плеере (TorrServer)")
+                        .buttonStyle(.plain)
+                        .disabled(!release.hasDownloadTarget)
+                        .help("Смотреть онлайн в плеере")
 
-                    Button(action: onInspectFiles) {
-                        Text(isSeries ? "Серии" : "Файлы")
-                            .font(.system(size: 12.5, weight: .medium))
+                        Button(action: onDownload) {
+                            HStack(spacing: 4) {
+                                Image(systemName: "arrow.down")
+                                    .font(.system(size: 10.5, weight: .bold))
+                                Text("Скачать")
+                                    .font(.system(size: 12.5, weight: .medium))
+                            }
                             .foregroundStyle(.white)
                             .padding(.horizontal, 12)
                             .padding(.vertical, 7)
                             .liquidGlassCapsule(interactive: true, clear: true)
-                    }
-                    .buttonStyle(.plain)
-
-                    Button(action: onDownload) {
-                        HStack(spacing: 4) {
-                            Image(systemName: "arrow.down")
-                                .font(.system(size: 10.5, weight: .bold))
-                            Text("Скачать")
-                                .font(.system(size: 12.5, weight: .medium))
                         }
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 7)
-                        .liquidGlassCapsule(interactive: true, clear: true)
+                        .buttonStyle(.plain)
+                        .disabled(!release.hasDownloadTarget)
+                        .help("Отправить раздачу в торрент-клиент")
                     }
-                    .buttonStyle(.plain)
-                    .disabled(!release.hasDownloadTarget)
-                    .help("Отправить раздачу в торрент-клиент")
 
                     Menu {
-                        Text(release.title)
+                        Text(truncatedMenuTitle)
                         Divider()
+                        if !isMultiEpisodeRelease {
+                            Button { onInspectFiles() } label: {
+                                Label("Файлы раздачи", systemImage: "doc.text")
+                            }
+                        }
                         if hasTracksInfo {
                             Button {
                                 onToggleTracks()
@@ -825,6 +841,7 @@ private struct CompactReleaseRow: View {
                             .liquidGlassCircle(interactive: true, clear: true)
                     }
                     .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
                     .fixedSize()
                 }
             }

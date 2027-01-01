@@ -103,12 +103,12 @@ struct TorrentFilesOverlay: View {
     var body: some View {
         ZStack {
             // Click-outside dimmed backdrop — ALWAYS dismisses cleanly!
-            Color.black.opacity(0.62)
+            Color.black.opacity(0.50)
                 .ignoresSafeArea()
                 .contentShape(Rectangle())
                 .onTapGesture { onClose() }
 
-            // Floating Liquid Glass Modal Panel
+            // Floating Dark Liquid Glass Modal Panel
             VStack(spacing: 0) {
                 header
                 Divider().background(Theme.border)
@@ -127,14 +127,15 @@ struct TorrentFilesOverlay: View {
             .frame(width: 640, height: 560)
             .background(
                 RoundedRectangle(cornerRadius: 22, style: .continuous)
-                    .fill(Color(red: 0.075, green: 0.082, blue: 0.105).opacity(0.95))
+                    .fill(Color.black.opacity(0.48))
             )
+            .liquidGlassRounded(22, interactive: false, clear: false, tint: Color.black.opacity(0.5))
             .overlay(
                 RoundedRectangle(cornerRadius: 22, style: .continuous)
-                    .strokeBorder(Color.white.opacity(0.16), lineWidth: 1)
+                    .strokeBorder(Color.white.opacity(0.14), lineWidth: 0.75)
             )
             .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-            .shadow(color: .black.opacity(0.65), radius: 40, y: 18)
+            .shadow(color: .black.opacity(0.70), radius: 44, y: 20)
         }
         .task(id: release.id) {
             await loadFiles()
@@ -600,18 +601,18 @@ private struct CleanFileRow: View {
                 .foregroundStyle(Theme.textSecondary)
                 .monospacedDigit()
 
-            HStack(spacing: 6) {
-                if file.kind == .video {
-                    Button(action: onPlayThis) {
-                        Image(systemName: "play.circle.fill")
-                            .font(.system(size: 18))
-                            .foregroundStyle(hovered ? .white : Color.white.opacity(0.65))
+            if hovered {
+                HStack(spacing: 8) {
+                    if file.kind == .video {
+                        Button(action: onPlayThis) {
+                            Image(systemName: "play.circle.fill")
+                                .font(.system(size: 18))
+                                .foregroundStyle(.white)
+                        }
+                        .buttonStyle(.plain)
+                        .help("Смотреть онлайн в плеере")
                     }
-                    .buttonStyle(.plain)
-                    .help("Смотреть онлайн в плеере (TorrServer)")
-                }
 
-                if hovered {
                     Button(action: onDownloadOnlyThis) {
                         Image(systemName: "arrow.down.circle")
                             .font(.system(size: 17))
@@ -619,10 +620,11 @@ private struct CleanFileRow: View {
                     }
                     .buttonStyle(.plain)
                     .help("Скачать только этот файл")
-                    .transition(.opacity)
                 }
+                .transition(.opacity)
             }
         }
+        .frame(minHeight: 22)
         .padding(.horizontal, 12)
         .padding(.vertical, 9)
         .background(

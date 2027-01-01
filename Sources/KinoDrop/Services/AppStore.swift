@@ -354,10 +354,8 @@ final class AppStore: ObservableObject {
     func toggleBookmark(_ item: MediaItem) {
         if let idx = bookmarks.firstIndex(where: { $0.id == item.uniqueKey }) {
             bookmarks.remove(at: idx)
-            showToast("Убрано из закладок", icon: "bookmark.slash")
         } else {
             bookmarks.insert(BookmarkItem(item: item, addedAt: Date(), watched: false, note: nil), at: 0)
-            showToast("Добавлено в закладки", icon: "bookmark.fill")
         }
     }
 
