@@ -377,21 +377,40 @@ struct TorrentPickerView: View {
                     .font(.system(size: 12.5))
             }
 
-            // HDR + Subtitles dropdowns
-            HStack(spacing: 8) {
-                Picker("HDR", selection: $store.savedFilters.hdr) {
-                    ForEach(HDRType.allCases, id: \.self) { h in
-                        Text(h == .any ? L10n.t("HDR: любой", "HDR: any", lang: lang) : h.localizedTitle(lang)).tag(h)
+            // HDR pills
+            VStack(alignment: .leading, spacing: 6) {
+                Text("HDR")
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(Theme.textMuted)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(HDRType.allCases, id: \.self) { h in
+                            let active = (selectedHDR == h)
+                            GlassPill(text: h.localizedTitle(lang), isSelected: active) {
+                                store.savedFilters.hdr = (active && h != .any) ? .any : h
+                            }
+                        }
                     }
+                    .padding(.vertical, 2)
                 }
-                .labelsHidden()
+            }
 
-                Picker(L10n.t("Субтитры", "Subtitles", lang: lang), selection: $store.savedFilters.subFilter) {
-                    ForEach(SubtitleFilter.allCases, id: \.self) { s in
-                        Text(s == .any ? L10n.t("Субтитры: любые", "Subtitles: any", lang: lang) : s.localizedTitle(lang)).tag(s)
+            // Subtitles pills
+            VStack(alignment: .leading, spacing: 6) {
+                Text(L10n.t("Субтитры", "Subtitles", lang: lang))
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(Theme.textMuted)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(SubtitleFilter.allCases, id: \.self) { s in
+                            let active = (selectedSubFilter == s)
+                            GlassPill(text: s.localizedTitle(lang), isSelected: active) {
+                                store.savedFilters.subFilter = (active && s != .any) ? .any : s
+                            }
+                        }
                     }
+                    .padding(.vertical, 2)
                 }
-                .labelsHidden()
             }
 
             // Trackers (multi-select chips!)
