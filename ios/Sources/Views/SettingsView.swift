@@ -13,6 +13,10 @@ struct SettingsView: View {
     @State private var parserOK = false
     @State private var isTestingParser = false
 
+    @State private var tmdbStatus: String?
+    @State private var tmdbOK = false
+    @State private var isTestingTMDB = false
+
     private var isCompact: Bool { sizeClass == .compact }
     private let cacheOptions = [24, 48, 64, 96]
     private let seekOptions = [5, 10, 15, 30]
@@ -184,6 +188,20 @@ struct SettingsView: View {
                             .font(.system(size: 14))
                             .tint(Theme.toggleBlue)
                         labeledField("TMDB API Key", placeholder: "4ef0d7355d9ffb5151e987764708ce96", text: $store.settings.tmdbApiKey)
+
+                        HStack(spacing: 10) {
+                            GlassPill(text: isTestingTMDB ? "Проверяем..." : "Проверить TMDB", icon: "network") {
+                                Task { await testTMDB() }
+                            }
+                            .disabled(isTestingTMDB)
+
+                            if let s = tmdbStatus {
+                                Text(s)
+                                    .font(.system(size: 12.5, weight: .medium))
+                                    .foregroundStyle(tmdbOK ? Theme.mint : Theme.coral)
+                                    .lineLimit(2)
+                            }
+                        }
                     }
                 }
             }
@@ -210,7 +228,7 @@ struct SettingsView: View {
                     Text(embeddedServer.statusText)
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(.white)
-                    Text("http://127.0.0.1:\(store.settings.torrServerLocalPort) · RAM-кэш \(store.settings.torrServerCacheMB) МБ")
+                    Text("http://127.0.0.1:\(embeddedServer.activePort) · RAM-кэш \(store.settings.torrServerCacheMB) МБ")
                         .font(.system(size: 11.5, design: .monospaced))
                         .foregroundStyle(Theme.textMuted)
                 }
@@ -239,7 +257,7 @@ struct SettingsView: View {
                             Task {
                                 if embeddedServer.isRunning {
                                     await embeddedServer.applyMobileOptimizedSettings(
-                                        port: store.settings.torrServerLocalPort,
+                                        port: embeddedServer.activePort,
                                         cacheMB: mb
                                     )
                                 }
@@ -264,16 +282,25 @@ struct SettingsView: View {
             // Start / Restart / Stop buttons
             HStack(spacing: 10) {
                 GlassPill(
-                    text: embeddedServer.isRunning ? "Перезапустить" : "Запустить",
+                    text: embeddedServer.isStarting
+                        ? "Запускаем…"
+                        : (embeddedServer.isRunning ? "Перезапустить" : "Запустить"),
                     icon: embeddedServer.isRunning ? "arrow.clockwise" : "play.fill",
                     isSelected: true
                 ) {
                     Task {
                         do {
-                            _ = try await embeddedServer.restart(
-                                port: store.settings.torrServerLocalPort,
-                                cacheMB: store.settings.torrServerCacheMB
-                            )
+                            if embeddedServer.isRunning {
+                                _ = try await embeddedServer.restart(
+                                    port: store.settings.torrServerLocalPort,
+                                    cacheMB: store.settings.torrServerCacheMB
+                                )
+                            } else {
+                                _ = try await embeddedServer.ensureRunning(
+                                    port: store.settings.torrServerLocalPort,
+                                    cacheMB: store.settings.torrServerCacheMB
+                                )
+                            }
                             store.showToast("Встроенный TorrServer запущен", icon: "checkmark.circle.fill")
                         } catch {
                             store.showToast(error.localizedDescription, icon: "exclamationmark.triangle.fill", isError: true)
@@ -286,6 +313,7 @@ struct SettingsView: View {
                     GlassPill(text: "Остановить", icon: "stop.fill", isSelected: false) {
                         Task { await embeddedServer.stop() }
                     }
+                    .disabled(embeddedServer.isStarting)
                 }
             }
         }
@@ -396,5 +424,20 @@ struct SettingsView: View {
             parserStatus = err.localizedDescription
         }
         isTestingParser = false
+    }
+
+    private func testTMDB() async {
+        isTestingTMDB = true
+        tmdbStatus = nil
+        let res = await store.tmdb.testConnection(settings: store.settings)
+        switch res {
+        case .success(let msg):
+            tmdbOK = true
+            tmdbStatus = msg
+        case .failure(let err):
+            tmdbOK = false
+            tmdbStatus = err.localizedDescription
+        }
+        isTestingTMDB = false
     }
 }

@@ -20,13 +20,170 @@ enum TMDBError: LocalizedError {
     }
 }
 
+/// Thread-safe self-healing mirror pool for TMDB API & Image CDNs.
+/// Prioritizes non-Cloudflare official Lampa RU mirrors and community mirrors so search,
+/// posters, backdrops, and episode cards work reliably without VPN, while seamlessly
+/// failing over if any mirror is blocked, slow, or offline.
+final class TMDBMirrorPool: @unchecked Sendable {
+    static let shared = TMDBMirrorPool()
+
+    /// Ordered API mirrors: non-Cloudflare Lampa RU / community mirrors first, direct TMDB as final fallback.
+    static let apiMirrors: [String] = [
+        "https://apitmdb.cub.black/3/",
+        "https://apitmdb.cubnotrip.top/3/",
+        "https://lampa.maxvol.pro/tmdb/api/3/",
+        "http://tmdb-api.rootu.top/3/",
+        "https://apitmdb.cub.best/3/",
+        "https://apitmdb.cub.red/3/",
+        "https://api.themoviedb.org/3/"
+    ]
+
+    /// Ordered Image mirrors: non-Cloudflare Lampa RU / EU / community mirrors first, CF + direct as fallbacks.
+    static let imageMirrors: [String] = [
+        "https://imagetmdb.cub.black/t/p/",
+        "https://imagetmdb.cubnotrip.top/t/p/",
+        "https://nl.imagetmdb.com/t/p/",
+        "https://pl.imagetmdb.com/t/p/",
+        "https://lampa.maxvol.pro/tmdb/img/t/p/",
+        "http://tmdb-img.rootu.top/t/p/",
+        "https://imagetmdb.cub.red/t/p/",
+        "https://imagetmdb.com/t/p/",
+        "https://image.tmdb.org/t/p/"
+    ]
+
+    private let lock = NSLock()
+    private var activeAPIMirror: String?
+    private var activeImageMirror: String?
+    private var cooldownUntil: [String: Date] = [:]
+    private let cooldownSeconds: TimeInterval = 90
+
+    private init() {}
+
+    var pinnedAPIMirror: String? {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let m = activeAPIMirror else { return nil }
+        if let until = cooldownUntil[m], until > Date() { return nil }
+        return m
+    }
+
+    var pinnedImageMirror: String? {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let m = activeImageMirror else { return nil }
+        if let until = cooldownUntil[m], until > Date() { return nil }
+        return m
+    }
+
+    func preferredImageBase(preferDirect: Bool = false) -> String {
+        if preferDirect {
+            return "https://image.tmdb.org/t/p/"
+        }
+        return pinnedImageMirror ?? Self.imageMirrors[0]
+    }
+
+    func orderedAPIMirrors(preferDirect: Bool = false) -> [String] {
+        lock.lock()
+        defer { lock.unlock() }
+        let baseList: [String]
+        if preferDirect {
+            baseList = ["https://api.themoviedb.org/3/"] + Self.apiMirrors.filter { $0 != "https://api.themoviedb.org/3/" }
+        } else {
+            baseList = Self.apiMirrors
+        }
+        return order(mirrors: baseList, active: preferDirect ? nil : activeAPIMirror)
+    }
+
+    func orderedImageMirrors(preferDirect: Bool = false) -> [String] {
+        lock.lock()
+        defer { lock.unlock() }
+        let baseList: [String]
+        if preferDirect {
+            baseList = ["https://image.tmdb.org/t/p/"] + Self.imageMirrors.filter { $0 != "https://image.tmdb.org/t/p/" }
+        } else {
+            baseList = Self.imageMirrors
+        }
+        return order(mirrors: baseList, active: preferDirect ? nil : activeImageMirror)
+    }
+
+    func markAPISuccess(_ mirror: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        activeAPIMirror = mirror
+        cooldownUntil.removeValue(forKey: mirror)
+    }
+
+    func markAPIFailure(_ mirror: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        cooldownUntil[mirror] = Date().addingTimeInterval(cooldownSeconds)
+        if activeAPIMirror == mirror {
+            activeAPIMirror = nil
+        }
+    }
+
+    func markImageSuccess(_ mirror: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        activeImageMirror = mirror
+        cooldownUntil.removeValue(forKey: mirror)
+    }
+
+    func markImageFailure(_ mirror: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        cooldownUntil[mirror] = Date().addingTimeInterval(cooldownSeconds)
+        if activeImageMirror == mirror {
+            activeImageMirror = nil
+        }
+    }
+
+    /// Extracts canonical TMDB image path suffix (`w342/abc.jpg`) from any TMDB / mirror URL.
+    static func extractImageSuffix(from url: URL) -> String? {
+        let abs = url.absoluteString
+        guard let range = abs.range(of: "/t/p/") else { return nil }
+        let suffix = String(abs[range.upperBound...])
+        return suffix.isEmpty ? nil : suffix
+    }
+
+    /// Returns true if the URL points to one of our built-in image mirrors (as opposed to a user's custom proxy).
+    static func isBuiltInImageURL(_ url: URL) -> Bool {
+        let abs = url.absoluteString
+        return imageMirrors.contains { abs.hasPrefix($0) }
+    }
+
+    private func order(mirrors: [String], active: String?) -> [String] {
+        let now = Date()
+        var healthy: [String] = []
+        var cooled: [String] = []
+
+        if let active, mirrors.contains(active) {
+            if let until = cooldownUntil[active], until > now {
+                cooled.append(active)
+            } else {
+                healthy.append(active)
+            }
+        }
+
+        for m in mirrors where m != active {
+            if let until = cooldownUntil[m], until > now {
+                cooled.append(m)
+            } else {
+                healthy.append(m)
+            }
+        }
+
+        return healthy + cooled
+    }
+}
+
 final class TMDBService {
     private let session: URLSession
 
     init() {
         let config = URLSessionConfiguration.default
-        config.timeoutIntervalForRequest = 15
-        config.timeoutIntervalForResource = 25
+        config.timeoutIntervalForRequest = 6.5
+        config.timeoutIntervalForResource = 12
         config.httpAdditionalHeaders = [
             "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15",
             "Accept": "application/json"
@@ -44,50 +201,35 @@ final class TMDBService {
                 return URL(string: "\(normalizedProxy)/https://image.tmdb.org/t/p/\(size)\(cleanPath)")
             }
         }
-        // Built-in public Lampa mirror: works reliably without VPN
-        return URL(string: "https://imagetmdb.com/t/p/\(size)\(cleanPath)")
+        // Uses active non-Cloudflare Lampa mirror (ImageCache also automatically fails over across all mirrors!)
+        let base = TMDBMirrorPool.shared.preferredImageBase(preferDirect: false)
+        return URL(string: "\(base)\(size)\(cleanPath)")
     }
 
-    private func buildAPIURL(endpoint: String, queryItems: [URLQueryItem], settings: AppSettings, forceDirect: Bool = false) throws -> URL {
-        let baseHost: String
-        if !forceDirect && !settings.useTmdbProxy {
-            baseHost = "https://apitmdb.cub.red/3/"
-        } else {
-            baseHost = "https://api.themoviedb.org/3/"
-        }
-
+    private func buildURL(baseHost: String, endpoint: String, queryItems: [URLQueryItem], settings: AppSettings) throws -> URL {
         var components = URLComponents(string: "\(baseHost)\(endpoint)")
         var items = queryItems
         let key = settings.tmdbApiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         items.append(URLQueryItem(name: "api_key", value: key.isEmpty ? "4ef0d7355d9ffb5151e987764708ce96" : key))
         components?.queryItems = items
 
-        guard let targetURL = components?.url else {
+        guard let url = components?.url else {
             throw TMDBError.invalidURL
         }
-
-        if !forceDirect && settings.useTmdbProxy {
-            let proxy = settings.tmdbProxyApiUrl.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-            if !proxy.isEmpty {
-                let normalizedProxy = proxy.hasPrefix("http") ? proxy : "https://\(proxy)"
-                if let proxied = URL(string: "\(normalizedProxy)/\(targetURL.absoluteString)") {
-                    return proxied
-                }
-            }
-        }
-
-        return targetURL
+        return url
     }
 
-    private func fetch<T: Decodable>(_ url: URL, fallbackURL: URL? = nil) async throws -> T {
-        do {
-            return try await fetchOnce(url)
-        } catch {
-            if let fallback = fallbackURL {
-                return try await fetchOnce(fallback)
-            }
-            throw error
+    private func buildCustomProxyURL(endpoint: String, queryItems: [URLQueryItem], settings: AppSettings) -> URL? {
+        guard settings.useTmdbProxy else { return nil }
+        let proxy = settings.tmdbProxyApiUrl
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        guard !proxy.isEmpty,
+              let targetURL = try? buildURL(baseHost: "https://api.themoviedb.org/3/", endpoint: endpoint, queryItems: queryItems, settings: settings) else {
+            return nil
         }
+        let normalizedProxy = proxy.hasPrefix("http") ? proxy : "https://\(proxy)"
+        return URL(string: "\(normalizedProxy)/\(targetURL.absoluteString)")
     }
 
     private func fetchOnce<T: Decodable>(_ url: URL) async throws -> T {
@@ -108,6 +250,88 @@ final class TMDBService {
         } catch {
             throw TMDBError.decodingError(error.localizedDescription)
         }
+    }
+
+    /// Resilient multi-mirror TMDB fetch:
+    /// 1. Honors user's custom proxy first (if enabled), falling back to mirrors on failure.
+    /// 2. Uses pinned fastest working mirror directly when already discovered.
+    /// 3. Races waves of non-Cloudflare Lampa mirrors in parallel on cold start or failover
+    ///    so DPI-blackholed hosts never stall search, details, or episode cards.
+    private func fetchAPI<T: Decodable & Sendable>(
+        endpoint: String,
+        queryItems: [URLQueryItem],
+        settings: AppSettings
+    ) async throws -> (value: T, mirror: String) {
+        var lastError: Error = TMDBError.networkError("No reachable TMDB mirror")
+
+        // 1. Custom user proxy if configured
+        if let customURL = buildCustomProxyURL(endpoint: endpoint, queryItems: queryItems, settings: settings) {
+            do {
+                let decoded: T = try await fetchOnce(customURL)
+                return (decoded, customURL.host ?? "custom-proxy")
+            } catch {
+                lastError = error
+            }
+        }
+
+        let pool = TMDBMirrorPool.shared
+
+        // 2. Fast single-hop path when a working mirror is already pinned
+        if let pinned = pool.pinnedAPIMirror {
+            if let url = try? buildURL(baseHost: pinned, endpoint: endpoint, queryItems: queryItems, settings: settings) {
+                do {
+                    let decoded: T = try await fetchOnce(url)
+                    pool.markAPISuccess(pinned)
+                    return (decoded, pinned)
+                } catch {
+                    pool.markAPIFailure(pinned)
+                    lastError = error
+                }
+            }
+        }
+
+        // 3. Parallel wave racing across ordered mirrors (Wave 1: top 4, Wave 2: remaining)
+        let ordered = pool.orderedAPIMirrors(preferDirect: false)
+        let waves: [[String]] = stride(from: 0, to: ordered.count, by: 4).map {
+            Array(ordered[$0..<min($0 + 4, ordered.count)])
+        }
+
+        for wave in waves {
+            let result: (T, String)? = await withTaskGroup(of: Result<(T, String), Error>.self) { group in
+                for mirror in wave {
+                    guard let url = try? buildURL(baseHost: mirror, endpoint: endpoint, queryItems: queryItems, settings: settings) else {
+                        continue
+                    }
+                    group.addTask {
+                        do {
+                            let val: T = try await self.fetchOnce(url)
+                            return .success((val, mirror))
+                        } catch {
+                            pool.markAPIFailure(mirror)
+                            return .failure(error)
+                        }
+                    }
+                }
+
+                while let outcome = await group.next() {
+                    switch outcome {
+                    case .success(let winner):
+                        group.cancelAll()
+                        pool.markAPISuccess(winner.1)
+                        return winner
+                    case .failure(let err):
+                        lastError = err
+                    }
+                }
+                return nil
+            }
+
+            if let winner = result {
+                return winner
+            }
+        }
+
+        throw lastError
     }
 
     func search(query: String, filter: MediaKind?, settings: AppSettings) async throws -> [MediaItem] {
@@ -170,19 +394,20 @@ final class TMDBService {
             URLQueryItem(name: "include_adult", value: "false"),
             URLQueryItem(name: "page", value: "1")
         ]
-        let url = try buildAPIURL(endpoint: endpoint, queryItems: items, settings: settings)
-        let fallback = try? buildAPIURL(endpoint: endpoint, queryItems: items, settings: settings, forceDirect: !settings.useTmdbProxy)
-        let decoded: TMDBSearchResponse = try await fetch(url, fallbackURL: fallback)
+        let (decoded, _): (TMDBSearchResponse, String) = try await fetchAPI(
+            endpoint: endpoint,
+            queryItems: items,
+            settings: settings
+        )
         return decoded.results.compactMap { $0.toMediaItem(forcedKind: forcedKind) }
     }
 
     func fetchSeasonEpisodes(tvId: Int, seasonNumber: Int, settings: AppSettings) async throws -> [MediaEpisode] {
-        let url = try buildAPIURL(
+        let (raw, _): (TMDBRawSeasonDetail, String) = try await fetchAPI(
             endpoint: "tv/\(tvId)/season/\(seasonNumber)",
             queryItems: [URLQueryItem(name: "language", value: settings.language.tmdbCode)],
             settings: settings
         )
-        let raw: TMDBRawSeasonDetail = try await fetch(url)
         return (raw.episodes ?? []).map { ep in
             MediaEpisode(
                 id: ep.id,
@@ -200,7 +425,7 @@ final class TMDBService {
 
     func fetchDetail(for item: MediaItem, settings: AppSettings) async throws -> MediaDetail {
         let endpoint = "\(item.kind.rawValue)/\(item.id)"
-        let url = try buildAPIURL(
+        let (raw, _): (TMDBRawDetail, String) = try await fetchAPI(
             endpoint: endpoint,
             queryItems: [
                 URLQueryItem(name: "language", value: settings.language.tmdbCode),
@@ -208,8 +433,6 @@ final class TMDBService {
             ],
             settings: settings
         )
-
-        let raw: TMDBRawDetail = try await fetch(url)
 
         let updatedItem = MediaItem(
             id: raw.id,
@@ -259,11 +482,11 @@ final class TMDBService {
         var englishTitle: String? = nil
         let isAsianAnim = (updatedItem.originalLanguage == "ja" || updatedItem.originalLanguage == "zh") && genres.contains(where: { $0.id == 16 })
         if isAsianAnim {
-            if let enURL = try? buildAPIURL(
+            if let (enRaw, _): (TMDBRawDetail, String) = try? await fetchAPI(
                 endpoint: endpoint,
                 queryItems: [URLQueryItem(name: "language", value: "en-US")],
                 settings: settings
-            ), let enRaw: TMDBRawDetail = try? await fetch(enURL) {
+            ) {
                 englishTitle = enRaw.title ?? enRaw.name
             }
         }
@@ -284,20 +507,22 @@ final class TMDBService {
         )
     }
 
+    private struct TMDBConfigurationPing: Decodable, Sendable {
+        let images: TMDBImagesPing?
+        struct TMDBImagesPing: Decodable, Sendable {
+            let base_url: String?
+        }
+    }
+
     func testConnection(settings: AppSettings) async -> Result<String, Error> {
         do {
-            let url = try buildAPIURL(
+            let (_, mirror): (TMDBConfigurationPing, String) = try await fetchAPI(
                 endpoint: "configuration",
                 queryItems: [],
                 settings: settings
             )
-            let (_, response) = try await session.data(from: url)
-            if let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) {
-                return .success(L10n.t("TMDB доступен (HTTP \(http.statusCode))", "TMDB reachable (HTTP \(http.statusCode))", lang: settings.language))
-            } else if let http = response as? HTTPURLResponse {
-                return .failure(TMDBError.httpError(http.statusCode))
-            }
-            return .success(L10n.t("TMDB доступен", "TMDB reachable", lang: settings.language))
+            let host = URL(string: mirror)?.host ?? mirror
+            return .success(L10n.t("TMDB доступен · \(host)", "TMDB reachable · \(host)", lang: settings.language))
         } catch {
             return .failure(error)
         }

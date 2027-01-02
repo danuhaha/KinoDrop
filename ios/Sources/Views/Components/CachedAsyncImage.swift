@@ -34,7 +34,7 @@ struct CachedAsyncImage: View {
             let fetched = await ImageCache.shared.loadImage(from: url)
             if !Task.isCancelled {
                 self.image = fetched
-                self.loadedURL = url
+                self.loadedURL = fetched != nil ? url : nil
             }
         }
     }

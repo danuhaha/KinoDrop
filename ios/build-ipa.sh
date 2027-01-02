@@ -162,7 +162,7 @@ cat > "$APP_DIR/Info.plist" << EOF
     <key>CFBundleShortVersionString</key>
     <string>${VERSION}</string>
     <key>CFBundleVersion</key>
-    <string>22</string>
+    <string>23</string>
     <key>DTPlatformName</key>
     <string>iphoneos</string>
     <key>DTSDKName</key>

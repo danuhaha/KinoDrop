@@ -72,7 +72,7 @@ final class AppStore: ObservableObject {
         let port = settings.torrServerLocalPort
         let cache = settings.torrServerCacheMB
         Task {
-            _ = try? await embeddedTorrServer.ensureRunning(port: port, cacheMB: cache)
+            await embeddedTorrServer.recoverIfNeededOnForeground(port: port, cacheMB: cache)
         }
     }
 
