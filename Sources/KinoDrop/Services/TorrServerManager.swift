@@ -372,6 +372,58 @@ final class TorrServerManager: ObservableObject {
 
     // MARK: - Streaming & File Resolution
 
+    /// Fetches torrent file list directly via TorrServer (BitTorrent DHT/trackers) — works without VPN even when itorrents.org is blocked!
+    func inspectFiles(release: TorrentRelease, settings: AppSettings) async throws -> InspectedTorrent? {
+        guard let link = release.magnetUri ?? release.torrentLink, !link.isEmpty else {
+            return nil
+        }
+
+        let baseURL = try await ensureReady(settings: settings)
+        var resolvedHash = TorrentFileInspector.extractInfoHash(from: link)?.lowercased()
+
+        let addResp = try await postTorrentAction(
+            baseURL: baseURL,
+            payload: [
+                "action": "add",
+                "link": link,
+                "title": release.title,
+                "save_to_db": false
+            ],
+            settings: settings
+        )
+
+        if let h = addResp.hash, !h.isEmpty {
+            resolvedHash = h
+        }
+
+        var stats = addResp.fileStats ?? []
+        if stats.isEmpty, let h = resolvedHash {
+            for _ in 0..<32 {
+                if Task.isCancelled { break }
+                try? await Task.sleep(nanoseconds: 400_000_000)
+                if Task.isCancelled { break }
+                if let got = try? await postTorrentAction(baseURL: baseURL, payload: ["action": "get", "hash": h], settings: settings),
+                   let fs = got.fileStats, !fs.isEmpty {
+                    stats = fs
+                    break
+                }
+            }
+        }
+
+        if stats.isEmpty {
+            if let h = resolvedHash {
+                _ = try? await postTorrentAction(baseURL: baseURL, payload: ["action": "drop", "hash": h], settings: settings)
+            }
+            return nil
+        }
+
+        return TorrentFileInspector.shared.buildInspectedTorrent(
+            infoHash: resolvedHash ?? release.id,
+            rootName: addResp.title ?? release.title,
+            fileStats: stats.map { ($0.id, $0.path, $0.length) }
+        )
+    }
+
     /// Adds torrent to TorrServer, resolves exact 1-based file index (matching optional 0-based BEP53 index or filename),
     /// and returns a ready HTTP stream URL + opens it in IINA (or chosen video player)!
     func streamInPlayer(

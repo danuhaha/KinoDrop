@@ -330,7 +330,9 @@ struct TorrentFilesSheet: View {
         isLoading = true
         errorMessage = nil
         do {
-            let result = try await TorrentFileInspector.shared.inspect(release: release)
+            let result = try await TorrentFileInspector.shared.inspect(release: release) {
+                try await store.streamer.inspectFiles(release: release, settings: store.settings)
+            }
             self.inspected = result
             let detectedSeasons = Array(Set(result.files.compactMap(\.seasonNumber))).sorted()
             let lastActSeason = store.isLastUsedRelease(release, for: mediaItem)

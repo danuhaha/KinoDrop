@@ -125,6 +125,59 @@ final class StreamService {
         }
     }
 
+    /// Fetches torrent file list directly via embedded/remote TorrServer (BitTorrent DHT/trackers) — works without VPN!
+    func inspectFiles(release: TorrentRelease, settings: AppSettings) async throws -> InspectedTorrent? {
+        guard let link = release.magnetUri ?? release.torrentLink, !link.isEmpty else {
+            return nil
+        }
+
+        let (base, isLocal) = try await activeBaseURL(settings: settings)
+        var resolvedHash = TorrentFileInspector.extractInfoHash(from: link)?.lowercased()
+
+        let addResp = try await postTorrentAction(
+            baseURL: base,
+            isLocal: isLocal,
+            payload: [
+                "action": "add",
+                "link": link,
+                "title": release.title,
+                "save_to_db": false
+            ],
+            settings: settings
+        )
+
+        if let h = addResp.hash, !h.isEmpty {
+            resolvedHash = h
+        }
+
+        var stats = addResp.fileStats ?? []
+        if stats.isEmpty, let h = resolvedHash {
+            for _ in 0..<32 {
+                if Task.isCancelled { break }
+                try? await Task.sleep(nanoseconds: 400_000_000)
+                if Task.isCancelled { break }
+                if let got = try? await postTorrentAction(baseURL: base, isLocal: isLocal, payload: ["action": "get", "hash": h], settings: settings),
+                   let fs = got.fileStats, !fs.isEmpty {
+                    stats = fs
+                    break
+                }
+            }
+        }
+
+        if stats.isEmpty {
+            if let h = resolvedHash {
+                _ = try? await postTorrentAction(baseURL: base, isLocal: isLocal, payload: ["action": "drop", "hash": h], settings: settings)
+            }
+            return nil
+        }
+
+        return TorrentFileInspector.shared.buildInspectedTorrent(
+            infoHash: resolvedHash ?? release.id,
+            rootName: addResp.title ?? release.title,
+            fileStats: stats.map { ($0.id, $0.path, $0.length) }
+        )
+    }
+
     /// Resolves torrent stream on either Embedded or Remote TorrServer.
     /// Returns `.builtIn(session)` for our native libmpv Liquid Glass player (always used for embedded TorrServer),
     /// or launches an external player when Remote TorrServer + external player is chosen!

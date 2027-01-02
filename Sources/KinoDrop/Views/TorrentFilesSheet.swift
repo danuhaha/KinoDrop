@@ -519,7 +519,9 @@ struct TorrentFilesOverlay: View {
         isLoading = true
         errorMessage = nil
         do {
-            let result = try await TorrentFileInspector.shared.inspect(release: release)
+            let result = try await TorrentFileInspector.shared.inspect(release: release) {
+                try await store.torrServer.inspectFiles(release: release, settings: store.settings)
+            }
             self.inspected = result
 
             // Auto-load TMDB episode names for the primary season(s) inside this torrent

@@ -94,16 +94,49 @@ final class TorrentFileInspector {
     static let shared = TorrentFileInspector()
 
     private let session: URLSession
+    private let lock = NSLock()
     private var cache: [String: InspectedTorrent] = [:]
+    private var httpCacheCooldownUntil: Date?
 
     private init() {
         let config = URLSessionConfiguration.default
-        config.timeoutIntervalForRequest = 10
-        config.timeoutIntervalForResource = 15
+        config.timeoutIntervalForRequest = 3.0
+        config.timeoutIntervalForResource = 5.0
         config.httpAdditionalHeaders = [
-            "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15"
+            "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15"
         ]
         self.session = URLSession(configuration: config)
+    }
+
+    private func cached(for key: String) -> InspectedTorrent? {
+        lock.lock()
+        defer { lock.unlock() }
+        return cache[key]
+    }
+
+    private func storeCache(_ value: InspectedTorrent, for key: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        cache[key] = value
+    }
+
+    private var isHttpCacheInCooldown: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let until = httpCacheCooldownUntil else { return false }
+        return until > Date()
+    }
+
+    private func markHttpCacheCooldown() {
+        lock.lock()
+        defer { lock.unlock() }
+        httpCacheCooldownUntil = Date().addingTimeInterval(180)
+    }
+
+    private func clearHttpCacheCooldown() {
+        lock.lock()
+        defer { lock.unlock() }
+        httpCacheCooldownUntil = nil
     }
 
     static func extractInfoHash(from magnetUri: String?) -> String? {
@@ -152,49 +185,119 @@ final class TorrentFileInspector {
         return cleaned + "&so=\(soValue)"
     }
 
-    func inspect(release: TorrentRelease) async throws -> InspectedTorrent {
-        // 1. If release has a direct HTTP .torrent link, try it first
+    func inspect(
+        release: TorrentRelease,
+        torrServerFallback: (() async throws -> InspectedTorrent?)? = nil
+    ) async throws -> InspectedTorrent {
+        let extractedHash = Self.extractInfoHash(from: release.magnetUri ?? release.torrentLink)
+        if let h = extractedHash, let hit = cached(for: h) {
+            return hit
+        }
+
+        // 1. If release has a direct HTTP .torrent link, try it quickly
         if let link = release.torrentLink, link.lowercased().hasPrefix("http"), let url = URL(string: link) {
-            if let cached = cache[link] { return cached }
+            if let hit = cached(for: link) { return hit }
             if let (data, resp) = try? await session.data(from: url),
                let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode),
-               let parsed = parseTorrent(data: data, infoHash: Self.extractInfoHash(from: release.magnetUri) ?? release.id) {
-                cache[link] = parsed
+               data.first == UInt8(ascii: "d"),
+               let parsed = parseTorrent(data: data, infoHash: extractedHash ?? release.id) {
+                storeCache(parsed, for: link)
+                if let h = extractedHash { storeCache(parsed, for: h) }
                 return parsed
             }
         }
 
-        guard let infoHash = Self.extractInfoHash(from: release.magnetUri) else {
-            throw TorrentInspectError.missingInfoHash
-        }
+        // 2. Try public .torrent cache (itorrents.org) with short timeout unless already known blocked without VPN
+        if let infoHash = extractedHash, !isHttpCacheInCooldown {
+            let candidateURLs = [
+                "https://itorrents.org/torrent/\(infoHash).torrent",
+                "https://itorrents.org/torrent/\(infoHash.lowercased()).torrent"
+            ]
+            var hadNetworkFailure = false
 
-        if let cached = cache[infoHash] {
-            return cached
-        }
-
-        // 2. Fetch .torrent metadata from public torrent caches by infohash
-        let candidateURLs = [
-            "https://itorrents.org/torrent/\(infoHash).torrent",
-            "https://itorrents.org/torrent/\(infoHash.lowercased()).torrent"
-        ]
-
-        for urlStr in candidateURLs {
-            guard let url = URL(string: urlStr) else { continue }
-            do {
-                let (data, response) = try await session.data(from: url)
-                if let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode),
-                   data.first == UInt8(ascii: "d") {
-                    if let parsed = parseTorrent(data: data, infoHash: infoHash) {
-                        cache[infoHash] = parsed
+            for urlStr in candidateURLs {
+                guard let url = URL(string: urlStr) else { continue }
+                do {
+                    let (data, response) = try await session.data(from: url)
+                    if let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode),
+                       data.first == UInt8(ascii: "d"),
+                       let parsed = parseTorrent(data: data, infoHash: infoHash) {
+                        clearHttpCacheCooldown()
+                        storeCache(parsed, for: infoHash)
                         return parsed
                     }
+                    // HTTP 404 means cache host is reachable, just missing this torrent — don't cooldown.
+                    // Any 403/5xx/HTML block page means cache host is blocked/broken -> cooldown & use TorrServer!
+                    if let http = response as? HTTPURLResponse, http.statusCode == 404 {
+                        clearHttpCacheCooldown()
+                        break
+                    }
+                    hadNetworkFailure = true
+                    break
+                } catch {
+                    hadNetworkFailure = true
+                    break
                 }
-            } catch {
-                continue
+            }
+
+            if hadNetworkFailure {
+                markHttpCacheCooldown()
             }
         }
 
+        // 3. Zero-VPN fallback: fetch file tree directly via TorrServer (BitTorrent DHT + trackers)
+        if let fallback = torrServerFallback {
+            if let inspected = try? await fallback(), !inspected.files.isEmpty {
+                let cacheKey = extractedHash ?? inspected.infoHash
+                storeCache(inspected, for: cacheKey)
+                return inspected
+            }
+        }
+
+        if extractedHash == nil && (release.torrentLink?.isEmpty ?? true) {
+            throw TorrentInspectError.missingInfoHash
+        }
         throw TorrentInspectError.notFoundInCache
+    }
+
+    /// Builds an `InspectedTorrent` from TorrServer `file_stats` (works without VPN via BitTorrent DHT/trackers).
+    func buildInspectedTorrent(infoHash: String, rootName: String, fileStats: [(id: Int, path: String, length: Int64)]) -> InspectedTorrent? {
+        var entries: [TorrentFileEntry] = []
+        for stat in fileStats {
+            let comps = stat.path
+                .replacingOccurrences(of: "\\", with: "/")
+                .split(separator: "/")
+                .map(String.init)
+            guard !comps.isEmpty else { continue }
+            let fileName = comps.last ?? "file_\(stat.id)"
+            if fileName.hasPrefix("_____padding_file") { continue }
+
+            let folderPath = comps.dropLast().joined(separator: " / ")
+            let fullPath = comps.joined(separator: "/")
+            let kind = classifyFile(fileName: fileName, folderPath: folderPath)
+            let (season, episode) = extractSeasonEpisode(from: fullPath)
+
+            entries.append(TorrentFileEntry(
+                index: max(0, stat.id - 1),
+                path: fullPath,
+                fileName: fileName,
+                folderPath: folderPath,
+                sizeBytes: stat.length,
+                kind: kind,
+                seasonNumber: season,
+                episodeNumber: episode
+            ))
+        }
+
+        guard !entries.isEmpty else { return nil }
+        let total = entries.reduce(Int64(0)) { $0 + $1.sizeBytes }
+        return InspectedTorrent(
+            infoHash: infoHash.uppercased(),
+            rootName: rootName,
+            files: entries,
+            totalBytes: total,
+            rawTorrentData: nil
+        )
     }
 
     // MARK: - Bencode Parsing
