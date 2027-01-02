@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="1024" height="1024" viewBox="0 0 1024 1024" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <clipPath id="ticketClip">
+      <path d="M 216 204
+L 808 204
+Q 920 204 920 316
+L 920 420
+Q 920 434 908 438
+A 78 78 0 0 0 908 586
+Q 920 590 920 604
+L 920 708
+Q 920 820 808 820
+L 216 820
+Q 104 820 104 708
+L 104 604
+Q 104 590 116 586
+A 78 78 0 0 0 116 438
+Q 104 434 104 420
+L 104 316
+Q 104 204 216 204
+Z"/>
+    </clipPath>
+    <linearGradient id="stubGrad" x1="704" y1="204" x2="920" y2="820" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ECEFF5" stop-opacity="0.88"/>
+      <stop offset="100%" stop-color="#BCC2CC" stop-opacity="0.76"/>
+    </linearGradient>
+  </defs>
+  <rect x="704" y="204" width="226" height="616" fill="url(#stubGrad)" clip-path="url(#ticketClip)"/>
+</svg>

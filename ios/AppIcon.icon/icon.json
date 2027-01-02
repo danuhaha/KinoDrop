@@ -1,0 +1,46 @@
+{
+  "fill" : {
+    "linear-gradient" : [
+      "extended-srgb:0.08500,0.09000,0.10500,1.00000",
+      "extended-srgb:0.01500,0.01700,0.02200,1.00000"
+    ]
+  },
+  "groups" : [
+    {
+      "layers" : [
+        {
+          "glass" : true,
+          "image-name" : "ticket_body.svg",
+          "name" : "Ticket Body"
+        },
+        {
+          "glass" : true,
+          "image-name" : "ticket_stub.svg",
+          "name" : "Ticket Stub"
+        }
+      ],
+      "shadow" : {
+        "kind" : "neutral",
+        "opacity" : 0.48
+      },
+      "specular" : true
+    },
+    {
+      "layers" : [
+        {
+          "glass" : true,
+          "image-name" : "star.svg",
+          "name" : "Star"
+        }
+      ],
+      "shadow" : {
+        "kind" : "neutral",
+        "opacity" : 0.42
+      },
+      "specular" : true
+    }
+  ],
+  "supported-platforms" : {
+    "squares" : "shared"
+  }
+}

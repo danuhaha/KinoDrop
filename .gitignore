@@ -2,6 +2,9 @@
 .swiftpm/
 KinoDrop.app/
 *.dmg
+*.ipa
+ios/.build/
+ios/Vendor/
 .DS_Store
 xcuserdata/
 *.xcuserstate
